@@ -1,24 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { GestureMachine, readHand, Smoother, type Hand, type Point, type Pose } from "./gestures";
+import { GestureMachine, HandTracks, readHand, Smoother, type Hand, type Pose } from "./gestures";
+import { landmarks, SHAPES } from "./handmodel";
 
-/** An upright hand. `curl` folds the four fingers, `gap` sets the space between them. */
-function makeHand({ curl = [0, 0, 0, 0], gap = 0.09, pinch = false } = {}): Point[] {
-  const p = (x: number, y: number): Point => ({ x, y, z: 0 });
-  const lm = [p(0.5, 0.9), p(0.42, 0.85), p(0.36, 0.78), p(0.31, 0.72), p(0.27, 0.66)];
-  curl.forEach((c, i) => {
-    const base = 0.44 + i * 0.04;
-    const lean = (i - 1.5) * (gap - 0.04);
-    const reach = c ? [0.06, 0.02, -0.02] : [0.09, 0.15, 0.2];
-    lm.push(p(base, 0.65), ...reach.map((r, j) => p(base + (c ? 0 : (lean * (j + 1)) / 3), 0.65 - r)));
-  });
-  if (pinch) {
-    lm[8] = p(0.36, 0.55);
-    lm[4] = p(0.355, 0.57);
-  }
-  return lm;
-}
-
-const hand = (pose: Pose, x = 0.5, y = 0.5): Hand => ({ pose, palm: { x, y }, cursor: { x, y }, tilt: 0 });
+const hand = (pose: Pose, x = 0.5, y = 0.5, id = 1): Hand => ({ id, size: 0.24, pose, palm: { x, y }, cursor: { x, y }, tilt: 0 });
 
 function play(machine: GestureMachine, hands: Hand[], from: number, ms: number, canGrab = false) {
   let action = machine.update(hands, from, canGrab);
@@ -26,18 +10,27 @@ function play(machine: GestureMachine, hands: Hand[], from: number, ms: number, 
   return action;
 }
 
+const read = (shape: keyof typeof SHAPES, tilt = 0, size = 0.22, left = false) => {
+  const { image, world } = landmarks(SHAPES[shape], 0.5, 0.5, size, tilt, 4 / 3, left);
+  return { hand: readHand(image, world, 4 / 3, false), image };
+};
+
 describe("readHand", () => {
-  test("tells the poses apart", () => {
-    expect(readHand(makeHand({ gap: 0.1 }), 1, false).pose).toBe("open");
-    expect(readHand(makeHand({ gap: 0.04 }), 1, false).pose).toBe("blade");
-    expect(readHand(makeHand({ curl: [1, 1, 1, 1] }), 1, false).pose).toBe("fist");
-    expect(readHand(makeHand({ curl: [0, 1, 1, 1] }), 1, false).pose).toBe("point");
-    expect(readHand(makeHand({ pinch: true }), 1, false).pose).toBe("pinch");
+  for (const pose of ["open", "blade", "fist", "point", "pinch"] as const) {
+    test(`reads ${pose} upright, leaning, near, far and with either hand`, () => {
+      for (const tilt of [-0.6, 0, 0.6]) for (const size of [0.1, 0.22, 0.4]) for (const left of [false, true]) expect(read(pose, tilt, size, left).hand.pose).toBe(pose);
+    });
+  }
+
+  test("ignores a relaxed hand, a lowered hand and a distant one", () => {
+    expect(read("rest").hand.pose).toBe("none");
+    expect(read("open", Math.PI).hand.pose).toBe("none");
+    expect(read("open", 0, 0.04).hand.pose).toBe("none");
   });
 
   test("mirrors x so the cursor follows the user", () => {
-    const lm = makeHand({ curl: [0, 1, 1, 1] });
-    expect(readHand(lm, 1, false).cursor.x).toBeCloseTo(1 - lm[8].x);
+    const { hand, image } = read("point");
+    expect(hand.cursor.x).toBeCloseTo(1 - image[8].x);
   });
 });
 
@@ -49,8 +42,8 @@ describe("GestureMachine", () => {
   });
 
   test("a held fist restores and a held palm separates", () => {
-    expect(play(new GestureMachine(), [hand("fist")], 0, 600).type).toBe("restore");
-    expect(play(new GestureMachine(), [hand("open")], 0, 400).type).toBe("explode");
+    expect(play(new GestureMachine(), [hand("fist")], 0, 750).type).toBe("restore");
+    expect(play(new GestureMachine(), [hand("open")], 0, 500).type).toBe("explode");
   });
 
   test("pinch rotates by the hand's movement, with no jump at the start", () => {
@@ -65,7 +58,7 @@ describe("GestureMachine", () => {
     play(on, [hand("point", 0.3)], 0, 300);
     const seen = [333, 366, 399, 432].map((t) => on.update([hand("pinch", 0.32)], t, true));
     const start = seen.find((a) => a.type === "grab");
-    expect(start).toEqual({ type: "grab", phase: "start", x: 0.3, y: 0.5 });
+    expect(start).toEqual({ type: "grab", phase: "start", x: 0.32, y: 0.5 });
 
     const off = new GestureMachine();
     play(off, [hand("point", 0.3)], 0, 300);
@@ -74,16 +67,59 @@ describe("GestureMachine", () => {
 
   test("two pinches moving apart zoom in", () => {
     const m = new GestureMachine();
-    m.update([hand("pinch", 0.4), hand("pinch", 0.6)], 0, false);
-    const a = m.update([hand("pinch", 0.3), hand("pinch", 0.7)], 33, false);
-    expect(a.type === "zoom" && a.factor).toBeCloseTo(2);
+    play(m, [hand("pinch", 0.4, 0.5, 1), hand("pinch", 0.6, 0.5, 2)], 0, 100);
+    const a = m.update([hand("pinch", 0.39, 0.5, 1), hand("pinch", 0.61, 0.5, 2)], 133, false);
+    expect(a.type === "zoom" && a.factor).toBeCloseTo(1.1);
   });
 
-  test("losing the hand stops everything", () => {
+  test("a dropped frame does not break a drag, a lost hand does", () => {
     const m = new GestureMachine();
-    play(m, [hand("open")], 0, 400);
-    expect(m.update([], 433, false).type).toBe("idle");
+    play(m, [hand("pinch")], 0, 200);
+    expect(m.update([], 233, false).type).toBe("hold");
+    expect(m.update([hand("pinch", 0.52)], 266, false).type).toBe("rotate");
+    expect(play(m, [], 299, 300).type).toBe("idle");
   });
+
+  test("opening the hand to let go does not separate the organ", () => {
+    const m = new GestureMachine();
+    play(m, [hand("pinch")], 0, 300);
+    for (let t = 333; t < 900; t += 33) expect(["hold", "idle"]).toContain(m.update([hand("open")], t, false).type);
+  });
+
+  test("a fist still works when closing the hand looks like a pinch for a moment", () => {
+    const m = new GestureMachine();
+    play(m, [hand("pinch")], 0, 130);
+    expect(play(m, [hand("fist")], 163, 700).type).toBe("restore");
+  });
+
+  test("letting go of a zoom one hand at a time does not turn the organ", () => {
+    const m = new GestureMachine();
+    play(m, [hand("pinch", 0.3, 0.5, 1), hand("pinch", 0.7, 0.5, 2)], 0, 300);
+    expect(play(m, [hand("pinch", 0.35, 0.5, 1)], 333, 500).type).toBe("idle");
+    play(m, [hand("none", 0.35, 0.5, 1)], 866, 100);
+    expect(play(m, [hand("pinch", 0.35, 0.5, 1)], 1000, 200).type).toBe("rotate");
+  });
+
+  test("a second hand can't take over from the first", () => {
+    const m = new GestureMachine();
+    play(m, [hand("pinch", 0.3, 0.5, 1)], 0, 200);
+    expect(play(m, [hand("open", 0.8, 0.5, 2), hand("pinch", 0.3, 0.5, 1)], 233, 600).type).toBe("rotate");
+  });
+
+  test("a hand sweeping past does nothing", () => {
+    const m = new GestureMachine();
+    for (let t = 0; t < 800; t += 33) expect(m.update([hand("open", (t / 800) * 0.9)], t, false).type).toBe("idle");
+  });
+});
+
+test("HandTracks keeps identities when the detector swaps the order", () => {
+  const at = (x: number) => landmarks(SHAPES.pinch, x, 0.5, 0.2, 0, 4 / 3);
+  const tracks = new HandTracks();
+  const [a, b] = [at(0.3), at(0.7)];
+  const first = tracks.update([a.image, b.image], [a.world, b.world], 4 / 3, 0).map((h) => h.hand.id);
+  const second = tracks.update([b.image, a.image], [b.world, a.world], 4 / 3, 33).map((h) => h.hand.id);
+  expect(second).toEqual([first[1], first[0]]);
+  expect(tracks.update([a.image, a.image], [a.world, a.world], 4 / 3, 66)).toHaveLength(1);
 });
 
 test("Smoother calms jitter and follows real movement", () => {

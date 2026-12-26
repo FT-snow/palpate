@@ -1,4 +1,5 @@
-import { GestureMachine, readHand, Smoother, type Action, type Hand, type Point } from "./gestures";
+import { FAR, GestureMachine, HandTracks, type Hand, type Point } from "./gestures";
+import type { Frame, Hint } from "./pilot";
 import type { Delegate, FromWorker, ToWorker } from "./tracker.worker";
 
 export class HandTracker {
@@ -9,15 +10,17 @@ export class HandTracker {
   private busy = false;
   private stream: MediaStream | null = null;
   private machine = new GestureMachine();
-  private smoothers = [new Smoother(), new Smoother()];
-  private pinching = [false, false];
+  private tracks = new HandTracks();
+  private light = 255;
+  private lightAt = 0;
   private frame = 0;
   private stopped = false;
   private lastTime = -1;
 
   constructor(
     private canGrab: () => boolean,
-    private onAction: (action: Action, hands: Hand[], now: number) => void,
+    private onFrame: (frame: Frame) => void,
+    private onLost: () => void,
   ) {}
 
   async start() {
@@ -27,6 +30,7 @@ export class HandTracker {
       audio: false,
     });
     this.stream = stream;
+    stream.getVideoTracks()[0]?.addEventListener("ended", () => !this.stopped && this.onLost());
     if (this.stopped) return this.stop();
     this.video.srcObject = stream;
     await this.video.play();
@@ -54,7 +58,7 @@ export class HandTracker {
           clearTimeout(timer);
           resolve(worker);
         } else if (data.type === "failed") fail();
-        else if (worker === this.worker) this.read(data.landmarks, data.at);
+        else if (worker === this.worker) this.read(data.landmarks, data.world, data.at);
       };
       worker.postMessage({ type: "start", delegate } satisfies ToWorker);
     });
@@ -87,21 +91,35 @@ export class HandTracker {
     );
   };
 
-  private read(landmarks: Point[][], now: number) {
+  private read(landmarks: Point[][], world: Point[][], now: number) {
     this.busy = false;
     if (this.stopped) return;
     const aspect = this.video.videoWidth / this.video.videoHeight;
-    // Slots follow screen order so each hand keeps its own smoothing.
-    const sorted = landmarks.length === 2 ? [...landmarks].sort((a, b) => a[0].x - b[0].x) : landmarks;
-    const smooth = sorted.map((lm, i) => {
-      const flat = this.smoothers[i].next(lm.flatMap((p) => [p.x, p.y, p.z]), now);
-      return lm.map((_, j): Point => ({ x: flat[j * 3], y: flat[j * 3 + 1], z: flat[j * 3 + 2] }));
-    });
-    const hands = smooth.map((lm, i) => {
-      const hand = readHand(lm, aspect, this.pinching[i]);
-      this.pinching[i] = hand.pose === "pinch";
-      return hand;
-    });
-    this.onAction(this.machine.update(hands, now, this.canGrab(), aspect), hands, now);
+    const seen = this.tracks.update(landmarks, world, aspect, now);
+    const hands = seen.map((s) => s.hand);
+    const images = seen.map((s) => s.image);
+    this.onFrame({ action: this.machine.update(hands, now, this.canGrab(), aspect), hands, images, now, hint: this.hint(hands, images, now) });
+  }
+
+  /** What to tell someone whose hand can't be read well. */
+  private hint(hands: Hand[], images: Point[][], now: number): Hint {
+    if (now - this.lightAt > 1500) {
+      this.lightAt = now;
+      this.light = this.brightness();
+    }
+    if (!hands.length) return this.light < 45 ? "dark" : "none";
+    if (hands.every((h) => h.size < FAR * 1.25)) return "far";
+    const outside = (p: Point) => p.x < 0.01 || p.x > 0.99 || p.y < 0.01 || p.y > 0.99;
+    return hands.every((h, i) => h.pose === "none" && images[i].some(outside)) ? "edge" : "none";
+  }
+
+  private brightness() {
+    const canvas = new OffscreenCanvas(16, 12);
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(this.video, 0, 0, 16, 12);
+    const { data } = ctx.getImageData(0, 0, 16, 12);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11;
+    return sum / (data.length / 4);
   }
 }

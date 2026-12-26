@@ -1,12 +1,16 @@
 {
-  "name": "palpate-itr-2",
-  "version": "0.1.0",
+  "name": "palpate",
+  "version": "1.0.0",
+  "description": "Take anatomy apart with your hands.",
+  "author": "snow",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "test": "bun test lib",
+    "eval": "bun eval/score.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

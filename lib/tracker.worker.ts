@@ -5,10 +5,28 @@ export type ToWorker = { type: "start"; delegate: Delegate } | { type: "frame"; 
 export type FromWorker =
   | { type: "ready" }
   | { type: "failed" }
-  | { type: "hands"; landmarks: { x: number; y: number; z: number }[][]; at: number };
+  | { type: "hands"; landmarks: { x: number; y: number; z: number }[][]; world: { x: number; y: number; z: number }[][]; at: number };
 
 let landmarker: HandLandmarker | null = null;
 const send = (message: FromWorker) => postMessage(message);
+
+/**
+ * Washed-out and dim pictures hide hands from the detector. While none is found, each frame tries the
+ * next look; the one that works stays until the hand is lost.
+ */
+const LOOKS = ["none", "brightness(0.75) contrast(1.4)", "none", "brightness(1.5) contrast(1.1)"];
+let look = 0;
+const canvas = new OffscreenCanvas(1, 1);
+
+function adjusted(image: ImageBitmap) {
+  const ctx = LOOKS[look] === "none" ? null : canvas.getContext("2d");
+  if (!ctx) return image;
+  canvas.width = image.width;
+  canvas.height = image.height;
+  ctx.filter = LOOKS[look];
+  ctx.drawImage(image, 0, 0);
+  return canvas;
+}
 
 async function start(delegate: Delegate) {
   const files = await FilesetResolver.forVisionTasks("/mediapipe");
@@ -17,7 +35,9 @@ async function start(delegate: Delegate) {
     canvas: new OffscreenCanvas(1, 1),
     runningMode: "VIDEO",
     numHands: 2,
-    minHandDetectionConfidence: 0.5,
+    // Lower than the default of 0.5: finds more real hands, with no more wrong gestures. See eval/README.md.
+    minHandDetectionConfidence: 0.25,
+    minHandPresenceConfidence: 0.5,
     minTrackingConfidence: 0.5,
   });
   // The first detection compiles everything, so get it over with before saying we are ready.
@@ -36,7 +56,8 @@ addEventListener("message", ({ data }: MessageEvent<ToWorker>) => {
     return;
   }
   const { image, at } = data;
-  const landmarks = landmarker?.detectForVideo(image, at).landmarks ?? [];
+  const found = landmarker?.detectForVideo(adjusted(image), at);
   image.close();
-  send({ type: "hands", landmarks, at });
+  if (!found?.landmarks.length) look = (look + 1) % LOOKS.length;
+  send({ type: "hands", landmarks: found?.landmarks ?? [], world: found?.worldLandmarks ?? [], at });
 });

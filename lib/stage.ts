@@ -13,6 +13,10 @@ type Piece = {
   pulled: THREE.Vector3;
   pulledTarget: THREE.Vector3;
   glow: number;
+  /** 1 solid, near 0 when seen through. */
+  solid: number;
+  /** The tissue's own opacity. */
+  opacity: number;
 };
 
 export type StageEvents = {
@@ -25,6 +29,21 @@ export type StageEvents = {
 
 const HIGHLIGHT = new THREE.Color("#f2a33a");
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+
+/** Rough centre lines through the chambers, in the heart model's own coordinates. */
+const FLOW: { side: "right" | "left"; path: number[][] }[] = [
+  { side: "right", path: [[-0.72, 0.86, -0.05], [-0.62, 0.42, -0.02], [-0.47, -0.04, 0.02], [-0.24, -0.17, 0.13], [0.12, -0.24, 0.27], [-0.05, 0.14, 0.33], [-0.16, 0.36, 0.24], [-0.18, 0.52, 0.02], [-0.55, 0.5, -0.17]] },
+  { side: "right", path: [[-0.45, -0.76, -0.36], [-0.45, -0.4, -0.2], [-0.47, -0.08, 0], [-0.24, -0.17, 0.13], [0.2, -0.32, 0.24], [0, 0.1, 0.33], [-0.16, 0.36, 0.24], [-0.14, 0.53, 0], [0.12, 0.55, -0.16]] },
+  { side: "left", path: [[0.12, 0.36, -0.42], [-0.12, 0.22, -0.3], [-0.24, 0.14, -0.22], [-0.09, 0, -0.11], [0.36, -0.2, -0.04], [0.08, 0.02, 0.01], [-0.22, 0.18, 0.05], [-0.33, 0.4, 0.1], [-0.4, 0.74, 0.03]] },
+  { side: "left", path: [[-0.82, 0.2, -0.4], [-0.55, 0.2, -0.32], [-0.3, 0.13, -0.22], [-0.09, 0, -0.11], [0.42, -0.12, -0.1], [0.1, 0.03, 0], [-0.22, 0.18, 0.05], [-0.33, 0.4, 0.08], [-0.38, 0.74, 0.01]] },
+];
+
+/** The turn that brings a direction to face the camera, with the head kept up. */
+function facing(view: number[]) {
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3().fromArray(view).normalize(), new THREE.Vector3(0, 0, 1));
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  return q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(up.x, up.y)));
+}
 
 export class Stage {
   private renderer: THREE.WebGLRenderer;
@@ -54,6 +73,11 @@ export class Stage {
   private isolated: string | null = null;
   private held: { part: string; plane: THREE.Plane; from: THREE.Vector3; start: THREE.Vector3 } | null = null;
   private mark: { part: string; piece: Piece; point: THREE.Vector3; behind: boolean; at: number } | null = null;
+  private through = false;
+  private drifting = false;
+  private turnTo: THREE.Quaternion | null = null;
+  private flowing: "right" | "left" | "both" | null = null;
+  private flow: { mesh: THREE.InstancedMesh; curves: THREE.CatmullRomCurve3[]; each: number } | null = null;
   private loadToken = 0;
   private observer: ResizeObserver;
   private cleanups: (() => void)[] = [];
@@ -131,12 +155,12 @@ export class Stage {
         pulled: new THREE.Vector3(),
         pulledTarget: new THREE.Vector3(),
         glow: 0,
+        solid: 1,
+        opacity: mesh.material.opacity,
       });
     });
-    this.pivot.quaternion.setFromUnitVectors(new THREE.Vector3().fromArray(view).normalize(), new THREE.Vector3(0, 0, 1));
-    // Undo the roll that the shortest rotation introduces.
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.pivot.quaternion);
-    this.pivot.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(up.x, up.y)));
+    this.pivot.quaternion.copy(facing(view));
+    this.turnTo = null;
     this.zoomed = 0.75;
     this.zoomTarget = 1;
     this.frame(1);
@@ -152,6 +176,8 @@ export class Stage {
     this.mark = null;
     this.isolated = this.hovered = this.selected = this.held = null;
     this.explodeAmount = this.explodeTarget = 0;
+    this.setFlow(null);
+    this.through = false;
     this.cutLocal = null;
     this.spin.set(0, 0);
     this.owed.set(0, 0);
@@ -257,7 +283,7 @@ export class Stage {
   /** Cuts along a line on screen. x and y run 0 to 1; tilt 0 is an upright blade. */
   sliceAt(x: number, y: number, tilt: number) {
     const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.distance;
-    const through = new THREE.Vector3((x * 2 - 1) * half * 0.9, (1 - y * 2) * half * 0.9, 0);
+    const through = new THREE.Vector3((x * 2 - 1) * half * this.camera.aspect * 0.9, (1 - y * 2) * half * 0.9, 0);
     const world = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(-Math.cos(tilt), Math.sin(tilt), -0.55).normalize(), through);
     this.pivot.updateMatrixWorld();
     this.cutTarget.copy(world.applyMatrix4(this.pivot.matrixWorld.clone().invert()));
@@ -278,6 +304,48 @@ export class Stage {
   select(part: string | null) {
     this.selected = part;
     if (part) this.hidden.delete(part);
+  }
+
+  /** Fades everything but the selected part. */
+  seeThrough(on: boolean) {
+    this.through = on;
+  }
+
+  /** Turns the organ to be seen from a direction given as subject's left, up, front. */
+  lookFrom(view: number[]) {
+    this.turnTo = facing(view);
+    this.spin.set(0, 0);
+    this.owed.set(0, 0);
+  }
+
+  /** Slowly turns on its own, for the title page. */
+  drift(on: boolean) {
+    this.drifting = on;
+  }
+
+  resetZoom() {
+    this.zoomTarget = 1;
+  }
+
+  setFlow(which: "right" | "left" | "both" | null) {
+    if (which === this.flowing) return;
+    this.flowing = which;
+    if (this.flow) {
+      this.pivot.remove(this.flow.mesh);
+      this.flow.mesh.geometry.dispose();
+      (this.flow.mesh.material as THREE.Material).dispose();
+      this.flow = null;
+    }
+    if (!which) return;
+    const curves = FLOW.filter((f) => which === "both" || f.side === which).map((f) => ({ curve: new THREE.CatmullRomCurve3(f.path.map((p) => new THREE.Vector3().fromArray(p))), side: f.side }));
+    const each = 34;
+    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.021, 12, 8), new THREE.MeshStandardMaterial({ roughness: 0.35 }), curves.length * each);
+    curves.forEach(({ side }, c) => {
+      for (let i = 0; i < each; i++) mesh.setColorAt(c * each + i, new THREE.Color(side === "right" ? "#1d3f96" : "#c3121f"));
+    });
+    mesh.frustumCulled = false;
+    this.pivot.add(mesh);
+    this.flow = { mesh, curves: curves.map((c) => c.curve), each };
   }
 
   setHidden(parts: Set<string>) {
@@ -308,9 +376,45 @@ export class Stage {
       .intersectObjects(meshes, false)
       .filter((h) => !this.cutLocal || this.cutWorld.distanceToPoint(h.point) >= 0);
     // Look through clear layers to what is behind them, unless there is nothing else.
-    const hit = hits.find((h) => !((h.object as Piece["mesh"]).material.transparent)) ?? hits[0];
-    const piece = hit && this.pieces.find((p) => p.mesh === hit.object);
+    const pieceOf = (h: THREE.Intersection) => this.pieces.find((p) => p.mesh === h.object)!;
+    const hit = hits.find((h) => !pieceOf(h).mesh.material.transparent) ?? hits.find((h) => pieceOf(h).solid > 0.3) ?? hits[0];
+    const piece = hit && pieceOf(hit);
     return piece ? { part: piece.info.part, point: hit.point } : null;
+  }
+
+  /** Whether a part shows at this spot, counting clear parts such as the cornea. */
+  private shows(part: string | null, x: number, y: number) {
+    const meshes = this.pieces.filter((p) => p.mesh.visible).map((p) => p.mesh);
+    for (const hit of this.aim(x, y).intersectObjects(meshes, false)) {
+      if (this.cutLocal && this.cutWorld.distanceToPoint(hit.point) < 0) continue;
+      const piece = this.pieces.find((p) => p.mesh === hit.object)!;
+      if (piece.info.part === part) return true;
+      if (!piece.mesh.material.transparent) return false;
+    }
+    return false;
+  }
+
+  /** Like pick, but forgiving: a near miss still counts, so thin vessels can be pointed at. */
+  pickNear(x: number, y: number) {
+    const direct = this.pick(x, y);
+    if (direct) return direct.part;
+    const votes = new Map<string, number>();
+    for (let i = 0; i < 8; i++) {
+      const angle = (i / 8) * Math.PI * 2;
+      const near = this.pick(x + (Math.cos(angle) * 16) / this.host.clientWidth, y + (Math.sin(angle) * 16) / this.host.clientHeight);
+      if (near) votes.set(near.part, (votes.get(near.part) ?? 0) + 1);
+    }
+    return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  }
+
+  /** Where a part can be seen right now, 0 to 1 across the stage. */
+  spotOf(part: string) {
+    const [selected, hovered] = [this.selected, this.hovered];
+    this.selected = part;
+    this.hovered = this.mark = null;
+    const at = this.anchor();
+    [this.selected, this.hovered, this.mark] = [selected, hovered, null];
+    return at ? { x: at.x / this.host.clientWidth, y: at.y / this.host.clientHeight } : { x: 0.5, y: 0.5 };
   }
 
   hover(x: number, y: number) {
@@ -338,10 +442,20 @@ export class Stage {
     return true;
   }
 
-  /** Re-anchors a held part, so it does not jump when the hand closes. */
-  regrab(x: number, y: number) {
-    if (!this.held) return;
-    this.aim(x, y).ray.intersectPlane(this.held.plane, this.held.from);
+  /** Takes hold of a named part from wherever the hand is, without moving it. */
+  grabPart(part: string, x: number, y: number) {
+    const pieces = this.pieces.filter((p) => p.info.part === part && this.isShown(p));
+    if (!pieces.length) return false;
+    const centre = pieces.reduce((t, p) => t.add(this.placeOf(p)), new THREE.Vector3()).divideScalar(pieces.length);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, 1), centre.applyMatrix4(this.pivot.matrixWorld));
+    const from = this.aim(x, y).ray.intersectPlane(plane, new THREE.Vector3());
+    if (!from) return false;
+    this.held = { part, plane, from, start: pieces[0].pulledTarget.clone() };
+    return true;
+  }
+
+  private placeOf(p: Piece) {
+    return new THREE.Vector3().fromArray(p.info.centre).addScaledVector(p.explode, this.explodeAmount).add(p.pulled);
   }
 
   drag(x: number, y: number) {
@@ -421,6 +535,7 @@ export class Stage {
   }
 
   private turn(dx: number, dy: number) {
+    this.turnTo = null;
     const q = new THREE.Quaternion();
     this.pivot.quaternion.premultiply(q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx));
     this.pivot.quaternion.premultiply(q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), dy));
@@ -432,6 +547,40 @@ export class Stage {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  private fade(p: Piece) {
+    const { material } = p.mesh;
+    const own = p.opacity;
+    const clear = own < 1 || p.solid < 0.985;
+    material.opacity = own * (p.solid < 0.985 ? p.solid : 1);
+    if (material.transparent !== clear) {
+      material.transparent = clear;
+      material.needsUpdate = true;
+    }
+    material.depthWrite = own === 1 && p.solid > 0.5;
+    p.mesh.castShadow = !clear;
+  }
+
+  private moveBlood(now: number) {
+    if (!this.flow) return;
+    const { mesh, curves, each } = this.flow;
+    const place = new THREE.Matrix4();
+    curves.forEach((curve, c) => {
+      for (let i = 0; i < each; i++) {
+        // Blood moves in beats: quick, then nearly still.
+        const beat = now / 900 + 0.42 * Math.sin((now / 900) * Math.PI * 2) * (1 / (Math.PI * 2)) * 2;
+        const t = (i / each + beat * 0.085) % 1;
+        const size = Math.min(1, t * 12, (1 - t) * 12) * Math.max(0, 1 - this.explodeAmount * 6);
+        const wobble = 0.022;
+        const at = curve.getPoint(t);
+        at.x += Math.sin(i * 12.9) * wobble;
+        at.y += Math.sin(i * 78.2) * wobble;
+        at.z += Math.sin(i * 37.7) * wobble;
+        mesh.setMatrixAt(c * each + i, place.makeScale(size, size, size).setPosition(at));
+      }
+    });
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   /** Moves the view centre and reach towards whatever is showing. Independent of rotation, so turning never drifts. */
@@ -468,7 +617,7 @@ export class Stage {
         for (let i = 0; i < each; i++) {
           const point = new THREE.Vector3().fromBufferAttribute(position, Math.floor(((i + 0.5) / each) * position.count));
           const { x, y } = this.toStage(piece, point);
-          if (this.pick(x, y)?.part === part) seen.push({ piece, point, x, y });
+          if (this.shows(part, x, y)) seen.push({ piece, point, x, y });
         }
       }
       if (seen.length) {
@@ -479,7 +628,7 @@ export class Stage {
         // Keep the current spot while it is still visible and close, so the line does not hop about.
         const old = this.mark?.part === part && !this.mark.behind ? this.mark : null;
         const spot = old && this.toStage(old.piece, old.point);
-        const keep = spot && off(spot) < off(best) + 0.06 && this.pick(spot.x, spot.y)?.part === part;
+        const keep = spot && off(spot) < off(best) + 0.06 && this.shows(part, spot.x, spot.y);
         this.mark = keep && old ? { ...old, at: now } : { part: part!, piece: best.piece, point: best.point, behind: false, at: now };
       } else {
         const piece = pieces.reduce((m, p) => (p.info.size > m.info.size ? p : m));
@@ -517,6 +666,13 @@ export class Stage {
       this.turn(step.x, step.y);
     }
 
+    if (this.drifting) this.turn(dt * 0.22, 0);
+
+    if (this.turnTo) {
+      this.pivot.quaternion.slerp(this.turnTo, ease(3.2));
+      if (this.pivot.quaternion.angleTo(this.turnTo) < 0.002) this.turnTo = null;
+    }
+
     this.explodeAmount += (this.explodeTarget - this.explodeAmount) * ease(6);
     this.frame(ease(5));
     this.zoomed += (this.zoomTarget - this.zoomed) * ease(7);
@@ -540,10 +696,16 @@ export class Stage {
       const x = p.explode.clone().multiplyScalar(this.explodeAmount).add(p.pulled);
       p.mesh.matrix.multiplyMatrices(offset.makeTranslation(x), p.mesh.userData.base);
       p.mesh.visible = this.isShown(p);
-      const want = p.info.part === this.hovered ? 0.34 : p.info.part === this.selected ? 0.2 : 0;
+      const want = p.info.part === this.hovered ? 0.34 : p.info.part === this.selected ? (this.through ? 0.5 : 0.2) : 0;
       p.glow += (want - p.glow) * ease(12);
       p.mesh.material.emissive.copy(HIGHLIGHT).multiplyScalar(p.glow);
+      const faded = this.through && p.info.part !== this.selected && p.info.part !== this.hovered;
+      // Blood has to show inside the chamber being described.
+      const solid = faded ? (this.pieces.length > 25 ? 0.022 : 0.13) : this.through && this.flow ? 0.4 : 1;
+      p.solid += (solid - p.solid) * ease(8);
+      this.fade(p);
     }
+    this.moveBlood(now);
     this.renderer.render(this.scene, this.camera);
     this.events.onAnchor(this.anchor());
   };

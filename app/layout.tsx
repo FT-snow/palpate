@@ -6,8 +6,12 @@ const plate = Old_Standard_TT({ subsets: ["latin"], weight: ["400", "700"], styl
 const text = Source_Sans_3({ subsets: ["latin"], variable: "--text" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://palpate.vercel.app"),
   title: "Palpate: take anatomy apart with your hands",
-  description: "Rotate, separate and slice 3D organs with hand gestures or a mouse. For medical students.",
+  description: "Turn, slice and pull apart six 3D organs with your hands and a webcam. For medical students. A project by snow.",
+  authors: [{ name: "snow" }],
+  openGraph: { type: "website", url: "/", siteName: "Palpate" },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = { themeColor: "#e9eeef" };

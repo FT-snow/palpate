@@ -1,13 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ORGAN_IDS, ORGANS, startHidden, TISSUE_INK, tissuesOf, type MeshInfo, type OrganId } from "@/lib/anatomy";
-import type { Action, Hand } from "@/lib/gestures";
+import type { Demo } from "@/lib/demo";
+import type { Action } from "@/lib/gestures";
+import { InkHand } from "@/lib/inkhand";
+import { Pilot, type Frame, type Hint } from "@/lib/pilot";
 import type { Stage } from "@/lib/stage";
+import { TOURS } from "@/lib/tours";
 import type { HandTracker } from "@/lib/tracker";
+import { Cover } from "./Cover";
 
 type Axis = "sagittal" | "coronal" | "axial";
-type Quiz = { target: string; asked: string[]; right: number; answer: string | null };
+type Quiz = { target: string; asked: string[]; missed: string[]; answer: string | null; done: boolean };
+type Flow = "right" | "left" | "both" | null;
 
 const AXES: Axis[] = ["sagittal", "coronal", "axial"];
 const STEPS: [string, number][] = [
@@ -24,10 +31,16 @@ const GESTURES: [Action["type"], string, string][] = [
   ["slice", "Flat blade", "Slice"],
   ["restore", "Fist, hold", "Put back"],
 ];
-const DWELL_MS = 550;
+const HINTS: Record<Hint, string> = {
+  none: "",
+  far: "Move a little closer.",
+  edge: "Bring your whole hand into view.",
+  dark: "Too dark to see. Turn on a light.",
+};
+/** An easy part to point at in each organ, for the demonstration. */
+const DEMO_PART: Record<OrganId, string> = { heart: "right-ventricle", lungs: "r-middle", liver: "seg-4b", kidney: "cortex", eye: "cornea", brain: "temporal" };
 
-/** Stretches the middle of the camera frame over the stage, so edges are reachable. */
-const reach = (v: number) => Math.min(1, Math.max(0, (v - 0.17) / 0.66));
+const lower = (name: string) => name[0].toLowerCase() + name.slice(1);
 
 function pickNext(organ: OrganId, asked: string[]) {
   const left = ORGANS[organ].parts.filter((p) => !asked.includes(p.id));
@@ -48,6 +61,12 @@ export function Theatre() {
   const [camera, setCamera] = useState<"off" | "starting" | "on">("off");
   const [cameraError, setCameraError] = useState("");
   const [reading, setReading] = useState<Action["type"] | "none">("none");
+  const [hint, setHint] = useState<Hint>("none");
+  const [cover, setCover] = useState(true);
+  const [through, setThrough] = useState(false);
+  const [flow, setFlow] = useState<Flow>("both");
+  const [tour, setTour] = useState<number | null>(null);
+  const [demoLine, setDemoLine] = useState<string | null>(null);
 
   const host = useRef<HTMLDivElement>(null);
   const cursor = useRef<HTMLDivElement>(null);
@@ -55,19 +74,25 @@ export function Theatre() {
   const tip = useRef<SVGCircleElement>(null);
   const stage = useRef<Stage | null>(null);
   const tracker = useRef<HandTracker | null>(null);
+  const demo = useRef<Demo | null>(null);
+  const paper = useRef<HTMLCanvasElement>(null);
+  const ink = useRef<InkHand | null>(null);
+  const pilot = useRef<Pilot | null>(null);
   const [stageReady, setStageReady] = useState(false);
 
   const data = ORGANS[organ];
   const part = data.parts.find((p) => p.id === selected);
   // Naming what is under the pointer would give the test away.
-  const asking = !!quiz && !quiz.answer;
-  const caption = asking ? undefined : data.parts.find((p) => p.id === (hovered ?? selected));
+  const asking = !!quiz && !quiz.answer && !quiz.done;
+  const caption = asking || cover ? undefined : data.parts.find((p) => p.id === (hovered ?? selected));
+  const steps = TOURS[organ].steps;
+  const step = tour === null ? null : steps[tour];
   const target = quiz && data.parts.find((p) => p.id === quiz.target);
 
   const choose = useCallback((id: string | null) => {
     setSelected(id);
     if (!id) setIsolated(false);
-    setQuiz((q) => (q && id && !q.answer ? { ...q, answer: id, right: q.right + (id === q.target ? 1 : 0) } : q));
+    setQuiz((q) => (q && id && !q.answer && !q.done ? { ...q, answer: id, missed: id === q.target ? q.missed : [...q.missed, q.target] } : q));
   }, []);
 
   // Runs every frame, so it writes to the SVG directly.
@@ -90,12 +115,14 @@ export function Theatre() {
       .then(({ Stage }) => {
         if (gone || !host.current) return;
         stage.current = new Stage(host.current, { onHover: setHovered, onSelect: choose, onExplode: setExplode, onAnchor: drawLeader });
+        pilot.current = new Pilot(stage.current, { onChoose: choose, onRestore: () => fist.current(), onSlice: () => setAxis(null) });
         setStageReady(true);
       })
       .catch(() => setLoading("failed"));
     return () => {
       gone = true;
       tracker.current?.stop();
+      demo.current?.stop();
       stage.current?.dispose();
       stage.current = null;
     };
@@ -115,33 +142,83 @@ export function Theatre() {
     };
   }, [organ, stageReady]);
 
-  useEffect(() => stage.current?.select(quiz && !quiz.answer ? null : selected), [selected, quiz]);
+  useEffect(() => {
+    if (!paper.current) return;
+    ink.current = new InkHand(paper.current);
+    let frame = requestAnimationFrame(function draw() {
+      ink.current?.draw();
+      frame = requestAnimationFrame(draw);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  // Loading a model resets the stage, so these run again once it is ready.
+  useEffect(() => {
+    if (loading !== "ready") return;
+    stage.current?.seeThrough(cover || through);
+    stage.current?.setFlow(organ === "heart" ? flow : null);
+    stage.current?.drift(cover);
+  }, [loading, organ, cover, through, flow]);
+  useEffect(() => stage.current?.select(asking ? null : selected), [selected, asking]);
   useEffect(() => stage.current?.setHidden(hidden), [hidden]);
   useEffect(() => stage.current?.isolate(isolated ? selected : null), [isolated, selected]);
 
-  const changeOrgan = (id: OrganId) => {
-    if (id === organ) return;
-    setOrgan(id);
+  /** Clears whatever is being shown, so a new organ, tour or test starts clean. */
+  const reset = (id: OrganId) => {
+    stage.current?.restore();
+    stage.current?.resetZoom();
     setSelected(null);
     setHovered(null);
     setHidden(startHidden(id));
     setIsolated(false);
+    setThrough(false);
+    setFlow(null);
     setExplode(0);
     setAxis(null);
     setQuiz(null);
+    setTour(null);
   };
 
-  const restore = useCallback(() => {
+  const changeOrgan = (id: OrganId) => {
+    if (id === organ) return;
+    stopDemo();
+    reset(id);
+    setOrgan(id);
+  };
+
+  const restore = () => {
     stage.current?.restore();
     setHidden(startHidden(organ));
     setIsolated(false);
+    setThrough(false);
+    setFlow(null);
     setAxis(null);
-  }, [organ]);
-  // The tracker outlives an organ change, so it calls through a ref.
-  const restoreNow = useRef(restore);
-  useEffect(() => {
-    restoreNow.current = restore;
-  }, [restore]);
+  };
+
+  const goTo = (index: number) => {
+    const next = steps[index];
+    const s = stage.current;
+    if (!next || !s) return endTour();
+    s.restore();
+    s.resetZoom();
+    s.setExplode(next.explode ?? 0);
+    if (next.view) s.lookFrom(next.view);
+    setTour(index);
+    setQuiz(null);
+    setIsolated(false);
+    const out = startHidden(organ);
+    if (next.part) out.delete(next.part);
+    setHidden(out);
+    setSelected(next.part ?? null);
+    setThrough(!!next.through);
+    setFlow(next.flow ?? null);
+    cut(next.cut?.[0] ?? null, next.cut?.[1] ?? 0);
+  };
+
+  const endTour = () => {
+    reset(organ);
+    stage.current?.lookFrom(data.view ?? [0, 0, 1]);
+  };
 
   const cut = (next: Axis | null, at: number) => {
     setAxis(next);
@@ -158,9 +235,9 @@ export function Theatre() {
   };
 
   const startQuiz = () => {
-    restore();
-    setSelected(null);
-    setQuiz({ target: pickNext(organ, [])!, asked: [], right: 0, answer: null });
+    stopDemo();
+    reset(organ);
+    setQuiz({ target: pickNext(organ, [])!, asked: [], missed: [], answer: null, done: false });
   };
 
   const nextQuestion = () => {
@@ -168,85 +245,79 @@ export function Theatre() {
     const asked = [...quiz.asked, quiz.target];
     const next = pickNext(organ, asked);
     setSelected(null);
-    setQuiz(next ? { target: next, asked, right: quiz.right, answer: null } : null);
+    setQuiz({ ...quiz, asked, target: next ?? quiz.target, answer: null, done: !next });
+  };
+
+  // The camera and the demo outlive a render, so they reach the latest state through a ref.
+  const fist = useRef(restore);
+  useEffect(() => {
+    fist.current = quiz?.answer ? nextQuestion : tour !== null ? () => goTo(tour + 1) : restore;
+  });
+
+  const showFrame = (frame: Frame) => {
+    const p = pilot.current;
+    if (!p) return;
+    p.run(frame);
+    ink.current?.see(frame.images);
+    setReading(frame.hands.length ? p.doing : "none");
+    setHint(frame.hint);
+    const [dot, box] = [cursor.current, host.current];
+    if (!dot || !box) return;
+    dot.style.opacity = p.cursor ? "1" : "0";
+    if (!p.cursor) return;
+    dot.classList.toggle("closed", p.cursor.held);
+    dot.style.setProperty("--dwell", String(p.cursor.dwell));
+    dot.style.transform = `translate(${p.cursor.x * box.clientWidth}px, ${p.cursor.y * box.clientHeight}px)`;
+  };
+
+  const lowerHands = () => {
+    pilot.current?.rest();
+    ink.current?.clear();
+    if (cursor.current) cursor.current.style.opacity = "0";
+    setReading("none");
+    setHint("none");
   };
 
   const stopCamera = () => {
     tracker.current?.stop();
     tracker.current = null;
-    if (cursor.current) cursor.current.style.opacity = "0";
+    lowerHands();
     setCamera("off");
-    setReading("none");
+  };
+
+  const stopDemo = () => {
+    if (!demo.current) return;
+    demo.current.stop();
+    demo.current = null;
+    lowerHands();
+    setDemoLine(null);
+  };
+
+  const startDemo = async () => {
+    stopCamera();
+    reset(organ);
+    stage.current?.lookFrom(data.view ?? [0, 0, 1]);
+    setDemoLine("Watch the hand.");
+    const { Demo, scenes } = await import("@/lib/demo");
+    const s = stage.current;
+    const p = pilot.current;
+    if (!s || !p) return;
+    demo.current?.stop();
+    demo.current = new Demo(scenes((part) => s.spotOf(part), DEMO_PART[organ]), p.canGrab, showFrame, (scene) => (scene ? setDemoLine(scene.line) : stopDemo()));
+    demo.current.start();
   };
 
   const startCamera = async () => {
+    stopDemo();
     setCameraError("");
     setCamera("starting");
-    let previous = performance.now();
-    let last: Action["type"] = "idle";
-    let dwell = { part: null as string | null, since: 0, done: false };
-    let over: string | null = null;
-
-    const act = (action: Action, hands: Hand[], now: number) => {
-      const s = stage.current;
-      if (!s) return;
-      const dt = Math.min(0.1, (now - previous) / 1000);
-      previous = now;
-      if (last === "grab" && action.type !== "grab") s.drop();
-      if (last === "point" && action.type !== "point" && action.type !== "idle") s.setHover(null);
-
-      switch (action.type) {
-        case "rotate":
-          s.glide(action.dx * 5, action.dy * 4);
-          break;
-        case "zoom":
-          s.zoom(action.factor);
-          s.roll(action.roll);
-          break;
-        case "point": {
-          const [x, y] = [reach(action.x), reach(action.y)];
-          over = s.pick(x, y)?.part ?? null;
-          s.setHover(over);
-          if (over !== dwell.part) dwell = { part: over, since: now, done: false };
-          else if (over && !dwell.done && now - dwell.since > DWELL_MS) {
-            dwell.done = true;
-            choose(over);
-          }
-          break;
-        }
-        case "grab":
-          if (action.phase === "start") {
-            s.grab(reach(action.x), reach(action.y));
-            const hand = hands.find((h) => h.pose === "pinch");
-            if (hand) s.regrab(reach(hand.cursor.x), reach(hand.cursor.y));
-          } else s.drag(reach(action.x), reach(action.y));
-          break;
-        case "explode":
-          s.nudgeExplode(dt * 0.8);
-          break;
-        case "restore":
-          if (last !== "restore") restoreNow.current();
-          break;
-        case "slice":
-          setAxis(null);
-          s.sliceAt(reach(action.x), reach(action.y), action.tilt);
-          break;
-      }
-      last = action.type;
-      setReading(hands.length ? action.type : "none");
-
-      const dot = cursor.current;
-      const box = host.current;
-      if (!dot || !box) return;
-      const shown = action.type === "point" || action.type === "grab";
-      dot.style.opacity = shown ? "1" : "0";
-      dot.classList.toggle("closed", action.type === "grab");
-      if (shown) dot.style.transform = `translate(${reach(action.x) * box.clientWidth}px, ${reach(action.y) * box.clientHeight}px)`;
-    };
-
     try {
       const { HandTracker } = await import("@/lib/tracker");
-      const t = new HandTracker(() => over !== null, act);
+      const lost = () => {
+        stopCamera();
+        setCameraError("The camera stopped. Check that it is still connected, then start again.");
+      };
+      const t = new HandTracker(() => pilot.current?.canGrab() ?? false, showFrame, lost);
       tracker.current = t;
       await t.start();
       if (tracker.current === t) setCamera("on");
@@ -263,11 +334,50 @@ export function Theatre() {
     }
   };
 
+  const open = (then?: () => void) => {
+    const enter = () => {
+      flushSync(() => {
+        setCover(false);
+        setFlow(null);
+      });
+      stage.current?.lookFrom(data.view ?? [0, 0, 1]);
+    };
+    if (document.startViewTransition) document.startViewTransition(enter);
+    else enter();
+    then?.();
+  };
+
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    onKey.current = (e) => {
+      if (cover || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
+      const s = stage.current;
+      if (e.key === "ArrowLeft") s?.glide(-0.3, 0);
+      else if (e.key === "ArrowRight") s?.glide(0.3, 0);
+      else if (e.key === "ArrowUp") s?.glide(0, -0.3);
+      else if (e.key === "ArrowDown") s?.glide(0, 0.3);
+      else if (e.key === "+" || e.key === "=") s?.zoom(1.2);
+      else if (e.key === "-") s?.zoom(1 / 1.2);
+      else if (e.key === "Escape") {
+        stopDemo();
+        if (quiz || tour !== null) endTour();
+      } else if (e.key === "r") restore();
+      else return;
+      e.preventDefault();
+    };
+  });
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => onKey.current(e);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
+
   const answered = quiz?.answer;
   const correct = answered === quiz?.target;
 
   return (
-    <main className="theatre" data-organ={organ}>
+    <main className={cover ? "theatre covered" : "theatre"} data-organ={organ}>
+      {cover && <Cover onHands={() => open(startCamera)} onDemo={() => open(startDemo)} onMouse={() => open()} ready={loading === "ready"} />}
       <div className="brand">
         <h1>Palpate</h1>
       </div>
@@ -279,7 +389,10 @@ export function Theatre() {
         ))}
       </nav>
       <div className="mode">
-        <button className="button" onClick={quiz ? () => setQuiz(null) : startQuiz} disabled={loading !== "ready"}>
+        <button className="button" onClick={tour === null ? () => (stopDemo(), goTo(0)) : endTour} disabled={loading !== "ready"}>
+          {tour === null ? "Tour" : "End tour"}
+        </button>
+        <button className="button primary" onClick={quiz ? endTour : startQuiz} disabled={loading !== "ready"}>
           {quiz ? "End test" : "Test me"}
         </button>
       </div>
@@ -290,8 +403,8 @@ export function Theatre() {
           <p className="latin">{data.latin}</p>
           <p>{data.blurb}</p>
         </header>
-        {quiz ? (
-          <p className="quiet" style={{ padding: "0 20px", flex: 1 }}>
+        {quiz && !quiz.done ? (
+          <p className="quiet" style={{ flex: 1 }}>
             The list is hidden during the test.
           </p>
         ) : (
@@ -329,7 +442,14 @@ export function Theatre() {
             <polyline ref={leader} />
             <circle ref={tip} r="4" />
           </svg>
+          <canvas className="ink" ref={paper} aria-hidden="true" />
           <div className="cursor" ref={cursor} />
+          {demoLine && (
+            <p className="say" role="status">
+              {demoLine}
+              <button onClick={stopDemo}>Stop</button>
+            </p>
+          )}
         </div>
         {loading !== "ready" && (
           <p className="status" role="status">
@@ -366,19 +486,64 @@ export function Theatre() {
 
       <aside className="panel detail" aria-label="Details">
         <div className="read" aria-live="polite">
-          {quiz && target && !answered ? (
+          {step && tour !== null ? (
             <>
-              <h2>Find the {target.name[0].toLowerCase() + target.name.slice(1)}</h2>
+              <h2>{step.title}</h2>
+              <p className="latin">
+                {TOURS[organ].name}, {tour + 1} of {steps.length}
+              </p>
+              <p>{step.text}</p>
+              <div className="pair">
+                <button className="button" onClick={() => goTo(tour - 1)} disabled={tour === 0}>
+                  Back
+                </button>
+                <button className="button primary" onClick={() => goTo(tour + 1)}>
+                  {tour + 1 < steps.length ? "Next" : "Finish"}
+                </button>
+              </div>
+              {camera === "on" && <p className="quiet">Or hold a fist to go on.</p>}
+            </>
+          ) : quiz?.done ? (
+            <>
+              <h2>
+                {quiz.asked.length - quiz.missed.length} out of {quiz.asked.length}
+              </h2>
+              {quiz.missed.length ? (
+                <>
+                  <p>Look at these again:</p>
+                  <ul className="missed">
+                    {quiz.missed.map((id) => (
+                      <li key={id}>
+                        <button onClick={() => (setQuiz(null), choose(id))}>{data.parts.find((p) => p.id === id)?.name}</button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>Every part found. Try another organ.</p>
+              )}
+              <div className="pair">
+                <button className="button" onClick={endTour}>
+                  Close
+                </button>
+                <button className="button primary" onClick={startQuiz}>
+                  Try again
+                </button>
+              </div>
+            </>
+          ) : quiz && target && !answered ? (
+            <>
+              <h2>Find the {lower(target.name)}</h2>
               <p>Click it on the model, or point at it and hold still.</p>
               <p className="quiet">
-                {quiz.right} right out of {quiz.asked.length}
+                {quiz.asked.length - quiz.missed.length} right out of {quiz.asked.length}
               </p>
             </>
           ) : part ? (
             <>
               {quiz && target && (
                 <p className={correct ? "right" : "wrong"} style={{ margin: "0 0 10px" }}>
-                  {correct ? "Correct" : `Not the ${target.name[0].toLowerCase() + target.name.slice(1)}. You chose:`}
+                  {correct ? "Correct" : `Not the ${lower(target.name)}. You chose:`}
                 </p>
               )}
               <h2>{part.name}</h2>
@@ -398,9 +563,12 @@ export function Theatre() {
                   </button>
                 </div>
               ) : (
-                <div className="pair">
-                  <button className="button" onClick={() => setIsolated(!isolated)}>
-                    {isolated ? "Show all" : "Isolate"}
+                <div className="pair three">
+                  <button className="button" aria-pressed={isolated} onClick={() => (setIsolated(!isolated), setThrough(false))}>
+                    Isolate
+                  </button>
+                  <button className="button" aria-pressed={through} onClick={() => (setThrough(!through), setIsolated(false))}>
+                    X-ray
                   </button>
                   <button className="button" onClick={() => toggleHidden(part.id)}>
                     Hide
@@ -413,6 +581,11 @@ export function Theatre() {
               <h2>Pick a part</h2>
               <p>Click any structure to read about it. Drag to rotate and scroll to zoom.</p>
               <p className="mouse-only">Hold Shift and drag to pull a part out.</p>
+              {organ === "heart" && (
+                <button className="button wide" aria-pressed={flow === "both"} onClick={() => (setThrough(!flow), setFlow(flow ? null : "both"))}>
+                  {flow ? "Stop the blood flow" : "Show the blood flow"}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -422,21 +595,24 @@ export function Theatre() {
               {cameraError}
             </p>
           )}
-          <button className={camera === "off" ? "button primary" : "button"} onClick={camera === "off" ? startCamera : stopCamera}>
-            {camera === "off" ? "Use my hands" : "Stop camera"}
-          </button>
+          <div className="pair">
+            <button className={camera === "off" ? "button primary" : "button"} onClick={camera === "off" ? startCamera : stopCamera} disabled={loading !== "ready"}>
+              {camera === "off" ? "Use my hands" : "Stop camera"}
+            </button>
+            <button className="button" onClick={demoLine ? stopDemo : startDemo} disabled={loading !== "ready"}>
+              {demoLine ? "Stop" : "Show me how"}
+            </button>
+          </div>
           <p className="reading" role="status">
             {camera === "off"
               ? "Video stays on this device."
               : camera === "starting"
                 ? "Starting. The first time is slower."
-                : reading === "none"
-                  ? "Hold a hand up to the camera."
-                  : "Hand found."}
+                : HINTS[hint] || (reading === "none" ? "Hold a hand up to the camera." : "Hand found.")}
           </p>
-          <dl className="guide">
+          <dl className={camera === "off" && !demoLine ? "guide idle" : "guide"}>
             {GESTURES.map(([type, how, what]) => (
-              <div key={type} className={camera === "on" && reading === type ? "active" : undefined}>
+              <div key={type} className={reading === type ? "active" : undefined}>
                 <dt>{how}</dt>
                 <dd>{what}</dd>
               </div>
@@ -445,7 +621,7 @@ export function Theatre() {
         </div>
         <p className="credit">
           Models adapted from the <a href="https://humanatlas.io/3d-reference-library">Human Reference Atlas</a>,{" "}
-          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. For study, not diagnosis.
+          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. For study, not diagnosis. A project by snow.
         </p>
       </aside>
     </main>
