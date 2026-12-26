@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Palpate cue screen</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; background: #16232c; color: #e9eeef; font: 400 22px/1.4 "Source Sans 3", system-ui, sans-serif; display: grid; grid-template-rows: auto 1fr auto; padding: 4vmin; gap: 3vmin; cursor: pointer; }
+  header { display: flex; justify-content: space-between; color: #a9bfca; font-variant-numeric: tabular-nums; }
+  main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 5vmin; align-items: center; }
+  .say { font: 400 clamp(30px, 5.4vmin, 72px)/1.2 "Old Standard TT", Georgia, serif; }
+  .do { background: #a81c28; color: #fff; padding: 4vmin; font-size: clamp(22px, 3.6vmin, 44px); line-height: 1.3; font-weight: 600; }
+  .next { color: #a9bfca; border-top: 1px solid #44565f; padding-top: 2vmin; min-height: 5em; }
+  .bar { height: 8px; background: #2c3d47; }
+  .bar i { display: block; height: 100%; width: 0; background: #e9eeef; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; align-content: center; } }
+</style>
+<header><span id="time">0:00</span><span>Space or tap: start and restart</span></header>
+<main><p class="say" id="say"></p><p class="do" id="do"></p></main>
+<footer><div class="bar"><i id="bar"></i></div><p class="next" id="next"></p></footer>
+<script>
+  const cues = [
+    [-3, "Get ready.", "Hands down. Look at the camera."],
+    [0, "You can read about the heart for weeks and still not know what sits behind what. Anatomy is three-dimensional. Textbooks are flat.", "Hands down."],
+    [9, "This is Palpate. You take anatomy apart with your hands.", "Raise one relaxed hand on the word “hands”."],
+    [14, "I pinch to turn it.", "Pinch. Drag slowly left, then back right. Let go."],
+    [19, "I point at a part, and it tells me its name and why it matters in the clinic.", "Point at the front of the heart. Hold still until the ring fills."],
+    [26, "I pinch, and pull it out.", "Stay there. Close thumb onto finger. Drag right. Let go."],
+    [31, "A fist puts it back.", "Fist. Hold for one second."],
+    [35, "A flat hand cuts straight through.", "Fingers together, hand upright. Move slowly from the right to the middle."],
+    [41, "And an open palm takes the whole organ apart.", "Fist for one second. Then spread your fingers wide and hold."],
+    [48, "Six organs, a hundred and eleven structures, and a test on every one of them.", "Mouse: click Brain, then Test me."],
+    [53, "It runs in the browser with an ordinary webcam, and the video never leaves your device.", "Hands down. Look at the camera."],
+    [59, "Palpate. A project by snow.", "Hold still for two seconds. Stop recording."],
+    [63, "Done.", "Space to go again."],
+  ];
+  const $ = (id) => document.getElementById(id);
+  let start = null;
+  function show(t) {
+    const i = Math.max(0, cues.findLastIndex((c) => c[0] <= t));
+    const [from, say, act] = cues[i];
+    const next = cues[i + 1];
+    $("say").textContent = say;
+    $("do").textContent = act;
+    $("next").textContent = next ? `Next: ${next[1]} (${next[2]})` : "";
+    $("bar").style.width = next && start !== null ? `${Math.min(100, ((t - from) / (next[0] - from)) * 100)}%` : "0";
+    const s = Math.max(0, Math.floor(t));
+    $("time").textContent = t < 0 && start !== null ? `Starting in ${Math.ceil(-t)}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+  function tick() {
+    if (start !== null) show(Math.min(63, (performance.now() - start) / 1000 - 3));
+    requestAnimationFrame(tick);
+  }
+  const go = () => (start = performance.now());
+  addEventListener("keydown", (e) => e.code === "Space" && (e.preventDefault(), go()));
+  addEventListener("click", go);
+  show(-3);
+  tick();
+</script>
+</html>
