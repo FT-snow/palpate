@@ -21,18 +21,18 @@
 <script>
   const cues = [
     [-3, "Get ready.", "Hands down. Look at the camera."],
-    [0, "You can read about the heart for weeks and still not know what sits behind what. Anatomy is three-dimensional. Textbooks are flat.", "Hands down."],
-    [9, "This is Palpate. You take anatomy apart with your hands.", "Raise one relaxed hand on the word “hands”."],
-    [14, "I pinch to turn it.", "Pinch. Drag slowly left, then back right. Let go."],
-    [19, "I point at a part, and it tells me its name and why it matters in the clinic.", "Point at the front of the heart. Hold still until the ring fills."],
-    [26, "I pinch, and pull it out.", "Stay there. Close thumb onto finger. Drag right. Let go."],
-    [31, "A fist puts it back.", "Fist. Hold for one second."],
-    [35, "A flat hand cuts straight through.", "Fingers together, hand upright. Move slowly from the right to the middle."],
-    [41, "And an open palm takes the whole organ apart.", "Fist for one second. Then spread your fingers wide and hold."],
-    [48, "Six organs, a hundred and eleven structures, and a test on every one of them.", "Mouse: click Brain, then Test me."],
-    [53, "It runs in the browser with an ordinary webcam, and the video never leaves your device.", "Hands down. Look at the camera."],
-    [59, "Palpate. A project by snow.", "Hold still for two seconds. Stop recording."],
-    [63, "Done.", "Space to go again."],
+    [0, "By 2030, the world is projected to be short of eleven million health workers. Training more of them starts with anatomy, and much of that is still learned from flat pages.", "Hands down. Look at the camera."],
+    [11, "Palpate uses AI to put the body in their hands.", "On “hands”, raise one relaxed hand."],
+    [15, "A neural network finds twenty-one joints in my hand, from an ordinary webcam.", "Turn your hand slightly and wiggle your fingers. Don’t spread them wide or make a fist."],
+    [20, "I pinch to turn it.", "Touch thumb to index finger. Drag slowly left, then back right. Open your fingers to let go."],
+    [24, "I point, and learn what it is and why it matters in the clinic.", "Point at the front of the heart. Hold still until the ring fills."],
+    [30, "I pull it out.", "Stay there. Close your thumb onto your finger. Drag right and let go."],
+    [34, "I cut straight through.", "Fist for one second. Then fingers together, hand upright, and move slowly from the right to the middle."],
+    [40, "And I open my palm to take it apart.", "Fist for one second. Then spread your fingers wide and hold for two."],
+    [46, "Then it tests me on all hundred and eleven structures.", "With the mouse, click Test me."],
+    [50, "The AI runs on the student’s own laptop. No headset, no lab, and the video never leaves the device.", "Hands down. Look at the camera."],
+    [57, "Palpate. Better training, for the people who will care for us.", "Hold still for two seconds. Stop recording."],
+    [62, "Done.", "Space to go again."],
   ];
   const $ = (id) => document.getElementById(id);
   let start = null;
@@ -48,7 +48,7 @@
     $("time").textContent = t < 0 && start !== null ? `Starting in ${Math.ceil(-t)}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }
   function tick() {
-    if (start !== null) show(Math.min(63, (performance.now() - start) / 1000 - 3));
+    if (start !== null) show(Math.min(62, (performance.now() - start) / 1000 - 3));
     requestAnimationFrame(tick);
   }
   const go = () => (start = performance.now());

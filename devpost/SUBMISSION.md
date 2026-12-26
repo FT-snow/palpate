@@ -8,7 +8,7 @@ Palpate
 
 ## Elevator pitch (tagline)
 
-Take anatomy apart with your hands. Turn, slice and pull apart six 3D organs with a webcam, then test yourself on every part.
+AI that puts anatomy in your hands. Medical students turn, slice and pull apart six 3D organs using only a webcam, then test themselves on every part.
 
 ## Thumbnail
 
@@ -18,9 +18,9 @@ Take anatomy apart with your hands. Turn, slice and pull apart six 3D organs wit
 
 ### Inspiration
 
-You can read about the heart for weeks and still not know what sits behind what. Anatomy is three-dimensional, but most of it is studied from flat pages. Cadaver time is short, and headsets cost money that many students don't have.
+The World Health Organization [projects a shortage of 11.1 million health workers by 2030](https://www.who.int/news/item/19-10-2026-one-in-four-doctors-nearing-retirement-age-as-who-warns-of-global-health-workforce-gap). Training more of them starts with anatomy. The body is three-dimensional, but much of anatomy is still learned from flat pages. Lab time is short, and headsets cost money that many students don't have.
 
-Nearly every student already has a laptop with a webcam. I wanted to see how much of the feeling of taking something apart could come from just that.
+Most students already have a laptop with a webcam. I wanted to see whether AI could turn that into a dissection table.
 
 To *palpate* is to examine the body by touch.
 
@@ -39,16 +39,26 @@ Each organ has a guided tour. In the heart, you follow the blood through all fou
 
 No webcam? Press *Watch a demo*, or use a mouse, a touchscreen or a keyboard.
 
+### How it helps healthcare
+
+- **It reaches more students.** It needs a laptop and a webcam. No lab, no headset, no licence.
+- **It shows what flat pages can't.** Pull the right ventricle out and you see what was behind it.
+- **It links structure to care.** Every part has a note on why it matters in the clinic.
+- **It checks recall.** *Test me* covers all 111 structures and lists the ones to look at again.
+- **It respects privacy.** The AI runs on the device, and no video is uploaded.
+
+Palpate trains people. It does not diagnose, and the hand-tracking AI has no say in the medical content.
+
 ### How I built it
 
-- **Hands.** MediaPipe finds 21 joints per hand in a web worker, so it never slows the 3D view. My own recogniser turns those joints into poses, and a state machine turns poses over time into one action.
+- **The AI.** Two MediaPipe neural networks find each hand and its 21 joints, in a web worker, so it never slows the 3D view. My own recogniser, tuned on 1,170 photos of real people, turns those joints into poses, and a state machine turns poses over time into one action.
 - **Organs.** The models come from the Human Reference Atlas. A Blender script joins, cleans, colours and shades them, and works out how each part should move when the organ separates.
 - **3D.** Three.js, with a custom shader that makes cut surfaces look solid and a fast lookup for whatever you are pointing at.
 - **App.** Next.js, React and TypeScript on Vercel.
 
 Everything runs on your device. The camera picture is never uploaded, and the app never displays it.
 
-I used an AI coding assistant while building this.
+I used an AI assistant to write code and to draft the medical notes. The notes still need a clinician's review.
 
 ### Challenges I ran into
 
@@ -71,12 +81,12 @@ Passing tests that I wrote myself told me very little. Measuring on hands I had 
 ### What's next for Palpate
 
 - Have clinicians review the notes and tours. They have not been reviewed yet, so Palpate is for study, not diagnosis.
-- Test with medical students, and measure whether they remember more than they do from a textbook.
+- Test with medical students, and measure whether they remember more than they do from a textbook. I have not shown that yet.
 - Add more organs, and shared sessions so a teacher can lead a class.
 
 ## Built with
 
-`next.js`, `react`, `typescript`, `three.js`, `webgl`, `glsl`, `mediapipe`, `computer-vision`, `blender`, `python`, `bun`, `vercel`
+`next.js`, `react`, `typescript`, `three.js`, `webgl`, `glsl`, `mediapipe`, `computer-vision`, `ai`, `machine-learning`, `healthcare`, `blender`, `python`, `bun`, `vercel`
 
 ## Try it out links
 
@@ -99,27 +109,34 @@ Passing tests that I wrote myself told me very little. Measuring on hands I had 
 
 Upload `palpate-pitch.mp4`, or your own OBS recording, to YouTube as Public or Unlisted and paste the link. The captions are in `palpate-pitch.srt`.
 
-Suggested title: **Palpate: take anatomy apart with your hands**
+Suggested title: **Palpate: AI that puts anatomy in your hands**
 
 Suggested description:
 
-> Six 3D organs you control with your bare hands and a webcam. Try it: https://palpate.vercel.app
+> AI hand tracking that lets medical students take six 3D organs apart with a webcam. Try it: https://palpate.vercel.app
 > A project by snow.
 > Models adapted from the Human Reference Atlas (HuBMAP Consortium), CC BY 4.0.
+> Workforce projection: World Health Organization, October 2026.
 
 ## Short pitches
 
-**One sentence.** Palpate lets medical students take six 3D organs apart with their bare hands, using only a laptop and its webcam.
+**One sentence.** Palpate uses AI hand tracking to let medical students take six 3D organs apart with their bare hands, using only a laptop and its webcam.
 
-**Thirty seconds.** Anatomy is three-dimensional, but most students learn it from flat pages. Palpate puts six organs in the browser and lets you work on them with your hands. Pinch to turn, point to identify, pull a part out, or slice straight through. Then it tests you on all 111 structures. No headset and no install, and the video never leaves your device.
+**Thirty seconds.** The world is projected to be short of 11 million health workers by 2030. Training more starts with anatomy, and much of that is still learned from flat pages. Palpate uses AI to read your hands through a webcam, so you can turn an organ, pull a part out, or slice straight through. Then it tests you on all 111 structures. The AI runs on your own laptop, and no video leaves it.
 
 ## Questions judges may ask
+
+**Where is the AI?** Two neural networks find the hand and its 21 joints in every frame, on the device. A recogniser I tuned and measured on real hands turns the joints into gestures. The medical notes are fixed text, drafted with AI help and not generated live.
+
+**Why does this need AI?** Without it, hands-on 3D needs a headset, gloves or a lab. The AI replaces that hardware with a webcam.
+
+**Does it improve learning?** I haven't measured that yet. It is the first thing I would test with students.
 
 **Is that a real hand in the video?** In the edited film it is the app's demo hand, which runs through the same recogniser as a camera hand. In the OBS recording it is mine.
 
 **How accurate is it?** 94.2% on 1,107 photos of real hands kept apart from tuning. It struggles with very distant hands, hands cut off by the frame and washed-out pictures.
 
-**Is the content medically reviewed?** The 3D models come from a published reference atlas. The notes have not been reviewed by a clinician yet.
+**Is the content medically reviewed?** The 3D models come from a published reference atlas. The notes were drafted with AI help and have not been reviewed by a clinician yet.
 
 **What about privacy?** Hand detection runs in the browser. No camera frame is sent anywhere.
 

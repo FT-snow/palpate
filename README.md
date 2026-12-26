@@ -1,12 +1,27 @@
 # Palpate
 
-**Take anatomy apart with your hands.** Six 3D organs for medical students, controlled by hand gestures through an ordinary webcam.
+**Take anatomy apart with your hands.** AI reads your hands through an ordinary webcam, so medical students can turn, slice and pull apart six 3D organs.
 
 **Try it: [palpate.vercel.app](https://palpate.vercel.app)**. No webcam? Press *Watch a demo*, or use a mouse.
 
 ![A heart coming apart above an open palm](docs/thumbnail.jpg)
 
 A project by snow.
+
+## AI for healthcare: why this helps
+
+The World Health Organization [projects a shortage of 11.1 million health workers by 2030](https://www.who.int/news/item/19-10-2026-one-in-four-doctors-nearing-retirement-age-as-who-warns-of-global-health-workforce-gap). Training more of them starts with anatomy, a three-dimensional subject that is still often learned from flat pages.
+
+| Problem | What Palpate does |
+| --- | --- |
+| Lab time is short and headsets are expensive | Needs only a laptop and its webcam |
+| Flat pictures hide what sits behind what | Lets you pull a part out and see |
+| Reading is not recall | Tests you on all 111 structures and lists what you missed |
+| Cameras in study spaces raise privacy worries | Runs the AI on the device and uploads no video |
+
+**Where the AI is.** Two neural networks in MediaPipe find a hand and its 21 joints in each frame. Palpate's own recogniser, tuned on photos of real hands, turns those joints into gestures.
+
+**What the AI does not do.** It does not diagnose, and the hand tracking has no say in the medical content. Whether Palpate improves learning has not been tested yet.
 
 ## What you can do
 
@@ -87,7 +102,7 @@ To rebuild the models, put the source GLBs in `pipeline/raw` and run `pipeline/b
 
 ## Known limits
 
-- The clinical notes and tours have not been reviewed by a clinician. Palpate is for study, not diagnosis.
+- The clinical notes and tours were drafted with AI help and have not been reviewed by a clinician. Palpate is for study, not diagnosis.
 - The path of the blood is a simplified illustration, not a flow simulation.
 - In the source data the renal vein stops short of the kidney.
 - Hands are hard to read when they are very far away, cut off by the frame or in poor light. The app tells you when that happens.
