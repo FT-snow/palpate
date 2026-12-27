@@ -3,7 +3,8 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { acceleratedRaycast, MeshBVH } from "three-mesh-bvh";
-import { TISSUE_LOOK, type MeshInfo, type OrganId } from "./anatomy";
+import { TISSUE_LOOK, type MeshInfo } from "./anatomy";
+import { SITES, type Block } from "./scan";
 
 type Piece = {
   info: MeshInfo;
@@ -17,6 +18,8 @@ type Piece = {
   solid: number;
   /** The tissue's own opacity. */
   opacity: number;
+  /** How solid it stays when the organ is seen through. */
+  ghost: number;
 };
 
 export type StageEvents = {
@@ -27,6 +30,9 @@ export type StageEvents = {
   onAnchor: (at: { x: number; y: number; behind: boolean } | null) => void;
 };
 
+/** On a scan, vessels stay faintly visible around a finding: how close they are is what matters. */
+const GHOST: Record<string, number> = { lesion: 1, vein: 0.34, artery: 0.34, portal: 0.34, airway: 0.34 };
+const PLAQUE = new THREE.Color("#e8c34a");
 const HIGHLIGHT = new THREE.Color("#f2a33a");
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
@@ -62,6 +68,8 @@ export class Stage {
   private distance = 5;
   private focus = new THREE.Vector3();
   private reach = 1;
+  /** A scan shares the stage with its CT, so it sits closer to fill its half. */
+  private near = 1;
   private explodeAmount = 0;
   private explodeTarget = 0;
   private cutLocal: THREE.Plane | null = null;
@@ -78,6 +86,8 @@ export class Stage {
   private turnTo: THREE.Quaternion | null = null;
   private flowing: "right" | "left" | "both" | null = null;
   private flow: { mesh: THREE.InstancedMesh; curves: THREE.CatmullRomCurve3[]; each: number } | null = null;
+  private closeUp: { part?: string; point?: THREE.Vector3; reach: number } | null = null;
+  private block: { part: string; point: THREE.Vector3 } | null = null;
   private loadToken = 0;
   private observer: ResizeObserver;
   private cleanups: (() => void)[] = [];
@@ -129,11 +139,13 @@ export class Stage {
     this.renderer.domElement.remove();
   }
 
-  async load(organ: OrganId, info: MeshInfo[], tissues: Record<string, string>, view: number[]) {
+  async load(url: string, info: MeshInfo[], tissues: Record<string, string>, view: number[], scan = false) {
     const token = ++this.loadToken;
-    const gltf = await loader.loadAsync(`/models/${organ}.glb`);
+    const gltf = await loader.loadAsync(url);
     if (token !== this.loadToken) return;
     this.clear();
+    // Lung vessels are so dense that they would bury a finding.
+    const lungs = Object.values(tissues).includes("airway");
     const byName = new Map(info.map((i) => [i.mesh, i]));
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((node) => {
@@ -157,12 +169,14 @@ export class Stage {
         glow: 0,
         solid: 1,
         opacity: mesh.material.opacity,
+        ghost: (scan && (GHOST[tissues[meta.part]] ?? 0) * (lungs && tissues[meta.part] !== "lesion" ? 0.4 : 1)) || (info.length > 25 ? 0.022 : 0.13),
       });
     });
     this.pivot.quaternion.copy(facing(view));
     this.turnTo = null;
     this.zoomed = 0.75;
     this.zoomTarget = 1;
+    this.near = scan ? 0.8 : 1;
     this.frame(1);
   }
 
@@ -177,6 +191,7 @@ export class Stage {
     this.isolated = this.hovered = this.selected = this.held = null;
     this.explodeAmount = this.explodeTarget = 0;
     this.setFlow(null);
+    this.block = this.closeUp = null;
     this.through = false;
     this.cutLocal = null;
     this.spin.set(0, 0);
@@ -297,6 +312,89 @@ export class Stage {
     this.cutLocal = this.cutTarget.clone();
   }
 
+  /** Cuts level with a CT slice and keeps the part above it, so the face matches the slice as it is read. */
+  sliceBelow(height: number) {
+    this.cutTarget.set(new THREE.Vector3(0, 1, 0), -height);
+    this.cutLocal ??= this.cutTarget.clone();
+  }
+
+  /** Fills the view with one part, or with the narrowing. */
+  closeOn(part: string | null) {
+    const pieces = this.pieces.filter((p) => p.info.part === part);
+    if (this.block && this.block.part === part) this.closeUp = { point: this.block.point, reach: 0.3 };
+    else this.closeUp = pieces.length ? { part: part!, reach: Math.max(0.3, Math.max(...pieces.map((p) => p.info.size)) * 2.4) } : null;
+  }
+
+  /** Draws a narrowing on a coronary artery by drawing its wall in towards the centre line. */
+  narrow(block: Block | null) {
+    const site = block && SITES[block.site];
+    this.block = null;
+    for (const p of this.pieces) {
+      const { geometry, userData } = p.mesh;
+      const first = userData.whole as { position: Float32Array; colour: Float32Array } | undefined;
+      if (first) {
+        geometry.attributes.position.array.set(first.position);
+        geometry.attributes.color.array.set(first.colour);
+        geometry.attributes.position.needsUpdate = geometry.attributes.color.needsUpdate = true;
+      }
+      if (!block || !site || !["lad", "left-coronary", "right-coronary"].includes(p.info.part)) continue;
+      if (!first) this.unpack(p);
+      const points = site.path.map((q) => new THREE.Vector3().fromArray(q));
+      const legs = points.slice(1).map((q, i) => new THREE.Line3(points[i], q));
+      const middle = legs.reduce((t, l) => t + l.distance(), 0) / 2;
+      const position = geometry.attributes.position as THREE.BufferAttribute;
+      const colour = geometry.attributes.color as THREE.BufferAttribute;
+      const [v, near, best, tint] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Color()];
+      for (let i = 0; i < position.count; i++) {
+        v.fromBufferAttribute(position, i);
+        let [gap, along, walked] = [Infinity, 0, 0];
+        for (const leg of legs) {
+          const t = leg.closestPointToPointParameter(v, true);
+          leg.at(t, near);
+          if (near.distanceTo(v) < gap) {
+            gap = near.distanceTo(v);
+            best.copy(near);
+            along = walked + t * leg.distance();
+          }
+          walked += leg.distance();
+        }
+        if (gap > site.radius * 2) continue;
+        const depth = Math.exp(-(((along - middle) / 0.034) ** 2));
+        v.sub(best).multiplyScalar(1 - (block.percent / 100) * depth).add(best);
+        position.setXYZ(i, v.x, v.y, v.z);
+        tint.fromBufferAttribute(colour, i).lerp(PLAQUE, Math.min(1, depth * 1.2) * Math.min(1, block.percent / 40));
+        colour.setXYZ(i, tint.r, tint.g, tint.b);
+      }
+      position.needsUpdate = colour.needsUpdate = true;
+      if (p.info.part !== site.part) continue;
+      let left = middle;
+      const leg = legs.find((l) => (left <= l.distance() ? true : ((left -= l.distance()), false))) ?? legs[0];
+      this.block = { part: site.part, point: leg.at(left / leg.distance(), new THREE.Vector3()) };
+    }
+  }
+
+  /** Swaps packed whole-number vertices for plain ones that can be moved. */
+  private unpack(p: Piece) {
+    const { geometry, userData } = p.mesh;
+    const base = userData.base as THREE.Matrix4;
+    const turn = new THREE.Matrix3().getNormalMatrix(base);
+    const { position, normal, color } = geometry.attributes;
+    const [at, out, tone] = [0, 1, 2].map(() => new Float32Array(position.count * 3));
+    const [v, c] = [new THREE.Vector3(), new THREE.Color()];
+    for (let i = 0; i < position.count; i++) {
+      v.fromBufferAttribute(position, i).applyMatrix4(base).toArray(at, i * 3);
+      v.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize().toArray(out, i * 3);
+      c.fromBufferAttribute(color as THREE.BufferAttribute, i).toArray(tone, i * 3);
+    }
+    geometry.setAttribute("position", new THREE.BufferAttribute(at, 3));
+    geometry.setAttribute("normal", new THREE.BufferAttribute(out, 3));
+    geometry.setAttribute("color", new THREE.BufferAttribute(tone, 3));
+    geometry.computeBoundingSphere();
+    geometry.boundsTree = new MeshBVH(geometry, { indirect: true });
+    userData.whole = { position: at.slice(), colour: tone.slice() };
+    userData.base = new THREE.Matrix4();
+  }
+
   clearSlice() {
     this.cutLocal = null;
   }
@@ -359,7 +457,7 @@ export class Stage {
   restore() {
     this.setExplode(0);
     this.clearSlice();
-    this.held = null;
+    this.held = this.closeUp = null;
     for (const p of this.pieces) p.pulledTarget.set(0, 0, 0);
   }
 
@@ -585,6 +683,13 @@ export class Stage {
 
   /** Moves the view centre and reach towards whatever is showing. Independent of rotation, so turning never drifts. */
   private frame(step: number) {
+    const close = this.closeUp;
+    const target = close?.part && this.pieces.find((p) => p.info.part === close.part);
+    if (close) {
+      this.focus.lerp(target ? this.placeOf(target) : (close.point ?? this.focus), step);
+      this.reach += (close.reach - this.reach) * step;
+      return;
+    }
     const shown = this.pieces.filter((p) => this.isShown(p));
     if (!shown.length) return;
     const box = new THREE.Box3();
@@ -607,6 +712,11 @@ export class Stage {
     if (!pieces.length) {
       this.mark = null;
       return null;
+    }
+    if (this.block?.part === part) {
+      const piece = pieces[0];
+      const spot = this.toStage(piece, this.block.point);
+      return { x: spot.x * this.host.clientWidth, y: spot.y * this.host.clientHeight, behind: false };
     }
     const now = performance.now();
     if (this.mark?.part !== part || !pieces.includes(this.mark.piece) || now - this.mark.at > 140) {
@@ -677,7 +787,7 @@ export class Stage {
     this.frame(ease(5));
     this.zoomed += (this.zoomTarget - this.zoomed) * ease(7);
     const angle = THREE.MathUtils.degToRad(this.camera.fov / 2);
-    this.distance = (this.reach * 0.96) / Math.sin(Math.atan(Math.tan(angle) * Math.min(1, this.camera.aspect))) / this.zoomed;
+    this.distance = (this.reach * this.near * 0.96) / Math.sin(Math.atan(Math.tan(angle) * Math.min(1, this.camera.aspect))) / this.zoomed;
     this.camera.position.set(0, 0, this.distance);
     this.pivot.position.copy(this.focus).applyQuaternion(this.pivot.quaternion).negate();
     this.pivot.updateMatrixWorld();
@@ -701,7 +811,7 @@ export class Stage {
       p.mesh.material.emissive.copy(HIGHLIGHT).multiplyScalar(p.glow);
       const faded = this.through && p.info.part !== this.selected && p.info.part !== this.hovered;
       // Blood has to show inside the chamber being described.
-      const solid = faded ? (this.pieces.length > 25 ? 0.022 : 0.13) : this.through && this.flow ? 0.4 : 1;
+      const solid = faded ? p.ghost : this.through && this.flow ? 0.4 : 1;
       p.solid += (solid - p.solid) * ease(8);
       this.fade(p);
     }

@@ -1,0 +1,26 @@
+{
+  "liver": [
+    { "id": "seg-1", "name": "Segment I", "latin": "Lobus caudatus", "tissue": "liverA", "note": "The caudate lobe, beside the inferior vena cava.", "clinical": "Its veins drain straight into the vena cava, so it can be spared when the hepatic veins are blocked." },
+    { "id": "seg-2", "name": "Segment II", "latin": "Segmentum posterius laterale sinistrum", "tissue": "liverB", "note": "Upper part of the left lateral section.", "clinical": "Removed with segment III in a left lateral sectionectomy." },
+    { "id": "seg-3", "name": "Segment III", "latin": "Segmentum anterius laterale sinistrum", "tissue": "liverC", "note": "Lower part of the left lateral section.", "clinical": "Removed with segment II in a left lateral sectionectomy." },
+    { "id": "seg-4", "name": "Segment IV", "latin": "Segmentum mediale sinistrum", "tissue": "liverA", "note": "The left medial section, between the middle hepatic vein and the falciform ligament.", "clinical": "Part of the functional left liver, although it lies right of the falciform ligament." },
+    { "id": "seg-5", "name": "Segment V", "latin": "Segmentum anterius mediale dextrum", "tissue": "liverC", "note": "Lower part of the right anterior section, next to the gallbladder.", "clinical": "Gallbladder cancer can spread straight into it." },
+    { "id": "seg-6", "name": "Segment VI", "latin": "Segmentum anterius laterale dextrum", "tissue": "liverB", "note": "Lower part of the right posterior section, near the right kidney.", "clinical": "Fluid can collect beside it in Morison's pouch." },
+    { "id": "seg-7", "name": "Segment VII", "latin": "Segmentum posterius laterale dextrum", "tissue": "liverA", "note": "Upper part of the right posterior section, under the diaphragm.", "clinical": "One of the hardest segments to reach by keyhole surgery." },
+    { "id": "seg-8", "name": "Segment VIII", "latin": "Segmentum posterius mediale dextrum", "tissue": "liverB", "note": "Upper part of the right anterior section, forming the dome.", "clinical": "Tumours at the dome are easily missed on ultrasound." },
+    { "id": "vessels", "name": "Liver vessels", "latin": "Venae hepaticae et vena portae", "tissue": "vein", "note": "Hepatic and portal vein branches inside the liver, outlined together.", "clinical": "How close a tumour sits to these decides much about surgery and ablation." },
+    { "id": "portal", "name": "Portal and splenic vein", "latin": "Vena portae et vena splenica", "tissue": "portal", "note": "Carries blood from the gut and spleen to the liver.", "clinical": "Raised pressure here causes varices, ascites and an enlarged spleen." },
+    { "id": "cava", "name": "Inferior vena cava", "latin": "Vena cava inferior", "tissue": "vein", "note": "Takes blood from the liver and lower body back to the heart.", "clinical": "A tumour touching it makes surgery harder." },
+    { "id": "gallbladder", "name": "Gallbladder", "latin": "Vesica biliaris", "tissue": "urinary", "note": "Stores bile under the right side of the liver.", "clinical": "Not outlined when it has been removed or is too small to see." }
+  ],
+  "lung": [
+    { "id": "r-upper", "name": "Right upper lobe", "latin": "Lobus superior pulmonis dextri", "tissue": "lungA", "note": "Above the horizontal fissure.", "clinical": "Reactivated tuberculosis favours its top and back." },
+    { "id": "r-middle", "name": "Right middle lobe", "latin": "Lobus medius pulmonis dextri", "tissue": "lungB", "note": "Between the horizontal and oblique fissures.", "clinical": "Consolidation here blurs the right heart border on X-ray." },
+    { "id": "r-lower", "name": "Right lower lobe", "latin": "Lobus inferior pulmonis dextri", "tissue": "lungC", "note": "Behind and below the oblique fissure.", "clinical": "A common place for inhaled material to settle." },
+    { "id": "l-upper", "name": "Left upper lobe", "latin": "Lobus superior pulmonis sinistri", "tissue": "lungA", "note": "Includes the lingula, the left lung's counterpart to the middle lobe.", "clinical": "Its collapse gives a veil-like haze on X-ray." },
+    { "id": "l-lower", "name": "Left lower lobe", "latin": "Lobus inferior pulmonis sinistri", "tissue": "lungC", "note": "Behind and below the left oblique fissure.", "clinical": "Its collapse can hide behind the heart on X-ray." },
+    { "id": "airways", "name": "Airways", "latin": "Trachea et bronchi", "tissue": "airway", "note": "The trachea and bronchi, as far out as the scan could show them.", "clinical": "An airway leading to a nodule can give a route for a bronchoscopic biopsy." },
+    { "id": "arteries", "name": "Lung arteries", "latin": "Arteriae pulmonales", "tissue": "vein", "note": "Carry blood low in oxygen from the right heart. Blue marks the oxygen, not the vessel type.", "clinical": "A clot here is a pulmonary embolism. This reader does not look for clots." },
+    { "id": "veins", "name": "Lung veins", "latin": "Venae pulmonales", "tissue": "artery", "note": "Bring oxygen-rich blood back to the left atrium.", "clinical": "They run between segments, so surgeons use them as borders." }
+  ]
+}

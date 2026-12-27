@@ -111,6 +111,69 @@ input[type="range"]:disabled { opacity: 0.3; cursor: default; }
 .pair.three { grid-template-columns: repeat(3, 1fr); }
 .pair .button { padding: 0; }
 .button.wide { width: 100%; margin-top: 18px; }
+.button.wide.file { display: grid; place-items: center; cursor: pointer; }
+.button.file.off { opacity: 0.5; cursor: default; }
+.file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.file:focus-within { outline: 2px solid var(--artery); outline-offset: 2px; }
+.detail pre { margin-top: 12px; padding: 12px; background: var(--ink); color: var(--paper); font-size: 14px; white-space: pre-wrap; }
+progress { appearance: none; display: block; width: 100%; height: 6px; margin-top: 14px; border: 0; background: var(--tint); }
+progress::-webkit-progress-bar { background: var(--tint); }
+progress::-webkit-progress-value { background: var(--artery); }
+progress::-moz-progress-bar { background: var(--artery); }
+
+/* The clinic: a patient's scan, its findings and the options for them. */
+.segments.two { grid-template-columns: 1fr 1fr; }
+.tabs { margin-bottom: 18px; }
+.cases { margin-bottom: 16px; flex: none; }
+.parts > .button.wide { flex: none; margin-top: 16px; }
+.detail h3 { font: 700 18px/1.4 var(--plate), serif; margin-top: 20px; }
+.detail .tabs + h3 { margin-top: 0; }
+.detail .segments + h2 { margin-top: 18px; }
+.detail .tabs + h2 { margin-top: 0; }
+.facts-read { margin-top: 14px; border-top: 1px solid var(--rule); }
+.facts-read div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--rule); line-height: 1.35; }
+.facts-read dt { color: var(--quiet); }
+.facts-read dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.facts { margin-top: 8px; border-top: 1px solid var(--rule); }
+.facts label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--rule); line-height: 1.3; cursor: pointer; }
+.facts input { width: 18px; height: 18px; margin: 0; accent-color: var(--artery); }
+.options { list-style: none; padding: 0; margin-top: 8px; }
+.options li { padding: 9px 0; border-top: 1px solid var(--rule); }
+.detail .read .options p, .detail .read .urgent p { margin-top: 2px; line-height: 1.4; }
+.detail sup { font-size: 12px; line-height: 0; color: var(--artery); font-weight: 600; }
+.urgent { margin-top: 18px; padding: 12px 14px; background: var(--artery); color: #fff; }
+.detail .urgent sup { color: inherit; }
+.detail details { border-top: 1px solid var(--rule); }
+.detail details:last-of-type { border-bottom: 1px solid var(--rule); }
+.detail summary { padding: 10px 0; font-weight: 600; cursor: pointer; }
+.detail summary:hover { color: var(--artery); }
+.detail .sources { padding-left: 20px; margin-top: 6px; font-size: 14px; line-height: 1.4; }
+.sources li { margin-top: 5px; }
+.sites { margin-top: 14px; grid-template-columns: 1fr 1fr; }
+.sites button { font-size: 14px; }
+.amount { display: block; margin-top: 16px; }
+.small { font-size: 14px; line-height: 1.45; }
+
+.stage.split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.slices { grid-column: 2; grid-row: 1 / 3; display: grid; grid-template-rows: 52px minmax(0, 1fr) auto; min-width: 0; min-height: 0; background: #0d1418; color: var(--paper); }
+.film { container-type: size; display: grid; place-items: center; min-height: 0; }
+.film > div { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; background-repeat: no-repeat; }
+.film svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.film polygon { fill: none; stroke-width: 1.75; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.film .ai { stroke: #f0c93f; }
+.film .expert { stroke: #6fd0e6; stroke-dasharray: 5 4; }
+.film span { position: absolute; top: 50%; translate: 0 -50%; width: 28px; font: 400 19px/28px var(--plate), serif; text-align: center; background: #0d1418; }
+.film span:last-child { right: 0; }
+.reel { padding: 10px 16px 16px; display: grid; gap: 10px; }
+.reel .segments { background: #1c272d; }
+.reel .segments button { color: #b9c6cc; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.reel .segments button:hover { color: #fff; }
+.reel .segments button[aria-pressed="true"] { background: var(--paper); color: var(--ink); }
+.reel .segments button { font-size: 14px; }
+.reel i { width: 14px; border-top: 3px solid #d3a90f; }
+.reel i.expert { border-top: 3px dashed #2596b1; }
+.reel input::-webkit-slider-runnable-track { background: var(--paper); }
+.reel input::-moz-range-track { background: var(--paper); }
 .missed { list-style: none; padding: 0; margin-top: 8px; border-top: 1px solid var(--rule); }
 .missed button { width: 100%; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
 .missed button:hover { background: var(--tint); }
@@ -127,6 +190,7 @@ input[type="range"]:disabled { opacity: 0.3; cursor: default; }
 .guide div { display: grid; grid-template-columns: 1fr 1fr; padding: 3px 10px; border-bottom: 1px solid var(--rule); font-size: 15px; transition: background 0.12s, color 0.12s; }
 .guide dt { font-weight: 600; }
 .guide dd { margin: 0; }
+.guide.away { display: none; }
 .guide .active { background: var(--artery); color: #fff; }
 .credit { font-size: 13px; line-height: 1.4; color: var(--quiet); padding-top: 12px; }
 
@@ -138,7 +202,7 @@ input[type="range"]:disabled { opacity: 0.3; cursor: default; }
 .cover h1 { font-size: clamp(72px, 11.5vw, 190px); line-height: 0.86; letter-spacing: -0.04em; margin-left: -0.04em; }
 .cover .line { font: italic 400 clamp(24px, 2.5vw, 40px)/1.15 var(--plate), serif; color: var(--artery); margin-top: 24px; }
 .cover .about { max-width: 46ch; font-size: 19px; margin-top: 20px; }
-.cover .ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 580px; margin-top: 32px; }
+.cover .ways { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; max-width: 420px; margin-top: 32px; }
 .cover .ways .button { height: 52px; padding: 0 10px; }
 .cover .small { font-size: 15px; color: var(--quiet); margin-top: 12px; }
 .cover .by { font: 400 19px/1.3 var(--plate), serif; }
@@ -150,7 +214,7 @@ input[type="range"]:disabled { opacity: 0.3; cursor: default; }
   .theatre { grid-template-rows: 56px minmax(0, 1fr) 72px; }
   .tool { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
-@media (max-height: 800px) and (min-width: 1081px) {
+@media (max-height: 800px) and (min-width: 1181px) {
   .parts h2 { font-size: 40px; }
   .detail h2 { font-size: 27px; }
   .guide.idle { display: none; }
@@ -161,9 +225,8 @@ input[type="range"]:disabled { opacity: 0.3; cursor: default; }
   .reading { margin: 5px 0; }
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1180px) {
   .theatre.covered { height: 100dvh; min-height: 640px; }
-  .cover .ways { grid-template-columns: minmax(0, 280px); }
   .theatre {
     height: auto; min-height: 0;
     grid-template: 52px 48px minmax(400px, 58dvh) auto auto / minmax(0, 1fr) minmax(0, 1fr);
@@ -178,15 +241,18 @@ input[type="range"]:disabled { opacity: 0.3; cursor: default; }
   .cover { gap: 32px; }
   .cover .line { margin-top: 14px; }
   .cover .about { font-size: 17px; margin-top: 14px; }
-  .cover .ways { grid-template-columns: minmax(0, 1fr); margin-top: 22px; max-width: none; }
+  .cover .ways { margin-top: 22px; max-width: none; }
   .theatre {
     grid-template: 52px 48px 54dvh auto auto auto / minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas: "brand mode" "organs organs" "stage stage" "tools tools" "detail detail" "parts parts";
     row-gap: 20px;
   }
-  .organs { justify-self: stretch; justify-content: space-between; gap: 14px; overflow-x: auto; scrollbar-width: none; }
-  .organs button { font-size: 19px; flex: none; }
+  .organs { justify-self: stretch; justify-content: space-between; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .organs button { font-size: clamp(15px, 4.35vw, 19px); flex: none; }
   .caption { font-size: 21px; }
+  .theatre:has(.split) { grid-template-rows: 52px 48px auto auto auto auto; }
+  .stage.split { grid-template: 52px 46dvh auto / minmax(0, 1fr); }
+  .slices { grid-column: 1; grid-row: 3; grid-template-rows: 52px 100vw auto; }
   .tools { grid-template-columns: minmax(0, 1fr); }
   .tools > .button { grid-row: 3; }
   .parts { max-height: 520px; margin-top: 20px; }

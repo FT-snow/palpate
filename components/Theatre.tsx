@@ -1,16 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ORGAN_IDS, ORGANS, startHidden, TISSUE_INK, tissuesOf, type MeshInfo, type OrganId } from "@/lib/anatomy";
+import { ORGAN_IDS, ORGANS, startHidden, TISSUE_INK, tissuesOf, type MeshInfo, type Organ, type OrganId, type Part } from "@/lib/anatomy";
 import type { Demo } from "@/lib/demo";
 import type { Action } from "@/lib/gestures";
 import { InkHand } from "@/lib/inkhand";
 import { Pilot, type Frame, type Hint } from "@/lib/pilot";
 import type { Stage } from "@/lib/stage";
-import { TOURS } from "@/lib/tours";
+import { openChart, organOf, ORGAN_OF, SAMPLES, scanTour, SITES, type Block, type Chart, type Kind } from "@/lib/scan";
+import { BLOCKAGE_TOUR, TOURS } from "@/lib/tours";
 import type { HandTracker } from "@/lib/tracker";
+import { Clinic, type Tab } from "./Clinic";
 import { Cover } from "./Cover";
+import { OwnScan } from "./OwnScan";
+import { Slices } from "./Slices";
 
 type Axis = "sagittal" | "coronal" | "axial";
 type Quiz = { target: string; asked: string[]; missed: string[]; answer: string | null; done: boolean };
@@ -40,10 +44,17 @@ const HINTS: Record<Hint, string> = {
 /** An easy part to point at in each organ, for the demonstration. */
 const DEMO_PART: Record<OrganId, string> = { heart: "right-ventricle", lungs: "r-middle", liver: "seg-4b", kidney: "cortex", eye: "cornea", brain: "temporal" };
 
+const START_BLOCK: Block = { site: "lad-proximal", percent: 70 };
+const CASES: [Kind | "heart", string][] = [
+  ["liver", "Liver"],
+  ["lung", "Lungs"],
+  ["heart", "Heart"],
+];
+
 const lower = (name: string) => name[0].toLowerCase() + name.slice(1);
 
-function pickNext(organ: OrganId, asked: string[]) {
-  const left = ORGANS[organ].parts.filter((p) => !asked.includes(p.id));
+function pickNext(parts: Part[], asked: string[]) {
+  const left = parts.filter((p) => !asked.includes(p.id));
   return left.length ? left[Math.floor(Math.random() * left.length)].id : null;
 }
 
@@ -66,6 +77,18 @@ export function Theatre() {
   const [through, setThrough] = useState(false);
   const [flow, setFlow] = useState<Flow>("both");
   const [tour, setTour] = useState<number | null>(null);
+  /** The clinic shows patients: a CT scan, or the atlas heart with a blockage drawn on it. */
+  const [clinic, setClinic] = useState(false);
+  const [chart, setChart] = useState<Chart | null>(null);
+  const [finding, setFinding] = useState(0);
+  const [slice, setSlice] = useState(0);
+  const [outlines, setOutlines] = useState({ ai: true, expert: true });
+  const [matching, setMatching] = useState(false);
+  const [block, setBlock] = useState<Block>(START_BLOCK);
+  const [facts, setFacts] = useState<Set<string>>(new Set());
+  const [tab, setTab] = useState<Tab>("finding");
+  const [close, setClose] = useState(false);
+  const [own, setOwn] = useState(false);
   const [demoLine, setDemoLine] = useState<string | null>(null);
 
   const host = useRef<HTMLDivElement>(null);
@@ -80,12 +103,16 @@ export function Theatre() {
   const pilot = useRef<Pilot | null>(null);
   const [stageReady, setStageReady] = useState(false);
 
-  const data = ORGANS[organ];
+  const data = useMemo(() => (chart ? organOf(chart) : ORGANS[organ]), [chart, organ]);
+  /** The heart with a blockage drawn on it. */
+  const blocked = clinic && !chart;
   const part = data.parts.find((p) => p.id === selected);
   // Naming what is under the pointer would give the test away.
   const asking = !!quiz && !quiz.answer && !quiz.done;
   const caption = asking || cover ? undefined : data.parts.find((p) => p.id === (hovered ?? selected));
-  const steps = TOURS[organ].steps;
+  const steps = useMemo(() => (chart ? scanTour(chart) : blocked ? BLOCKAGE_TOUR : TOURS[organ].steps), [chart, blocked, organ]);
+  const tourName = chart ? "Read the scan" : blocked ? "Where arteries block" : TOURS[organ].name;
+  const quizParts = useMemo(() => data.parts.filter((p) => p.tissue !== "lesion"), [data]);
   const step = tour === null ? null : steps[tour];
   const target = quiz && data.parts.find((p) => p.id === quiz.target);
 
@@ -115,7 +142,7 @@ export function Theatre() {
       .then(({ Stage }) => {
         if (gone || !host.current) return;
         stage.current = new Stage(host.current, { onHover: setHovered, onSelect: choose, onExplode: setExplode, onAnchor: drawLeader });
-        pilot.current = new Pilot(stage.current, { onChoose: choose, onRestore: () => fist.current(), onSlice: () => setAxis(null) });
+        pilot.current = new Pilot(stage.current, { onChoose: choose, onRestore: () => fist.current(), onSlice: () => (setAxis(null), setMatching(false)) });
         setStageReady(true);
       })
       .catch(() => setLoading("failed"));
@@ -132,15 +159,17 @@ export function Theatre() {
     if (!stageReady) return;
     let stale = false;
     setLoading("loading");
-    fetch(`/models/${organ}.json`)
-      .then((r) => r.json() as Promise<MeshInfo[]>)
-      .then((info) => (stale ? undefined : stage.current?.load(organ, info, tissuesOf(ORGANS[organ]), ORGANS[organ].view ?? [0, 0, 1])))
+    const shown = chart ? organOf(chart) : ORGANS[organ];
+    const base = chart ? `${chart.base}/${chart.id}` : `/models/${organ}`;
+    const info = chart ? Promise.resolve(chart.meshes) : fetch(`/models/${organ}.json`).then((r) => r.json() as Promise<MeshInfo[]>);
+    info
+      .then((meshes) => (stale ? undefined : stage.current?.load(`${base}.glb`, meshes, tissuesOf(shown), shown.view ?? [0, 0, 1], !!chart)))
       .then(() => !stale && setLoading("ready"))
       .catch(() => !stale && setLoading("failed"));
     return () => {
       stale = true;
     };
-  }, [organ, stageReady]);
+  }, [organ, chart, stageReady]);
 
   useEffect(() => {
     if (!paper.current) return;
@@ -159,20 +188,36 @@ export function Theatre() {
     stage.current?.setFlow(organ === "heart" ? flow : null);
     stage.current?.drift(cover);
   }, [loading, organ, cover, through, flow]);
-  useEffect(() => stage.current?.select(asking ? null : selected), [selected, asking]);
-  useEffect(() => stage.current?.setHidden(hidden), [hidden]);
+  useEffect(() => {
+    if (loading === "ready") stage.current?.narrow(blocked && !quiz && tour === null ? block : (step?.block ?? null));
+    if (loading === "ready") stage.current?.closeOn(close ? selected : null);
+  }, [loading, blocked, quiz, tour, step, block, close, selected]);
+  useEffect(() => {
+    if (loading === "ready" && chart && matching) stage.current?.sliceBelow(chart.slices.heights[slice]);
+  }, [loading, chart, matching, slice]);
+  // Choosing a finding, on the model or in the list, turns the CT to it.
+  useEffect(() => {
+    const index = chart?.findings.findIndex((f) => f.id === selected) ?? -1;
+    if (!chart || index < 0) return;
+    setFinding(index);
+    setSlice(chart.findings[index].slice);
+  }, [chart, selected]);
+  useEffect(() => void (loading === "ready" && stage.current?.select(asking ? null : selected)), [loading, selected, asking]);
+  useEffect(() => void (loading === "ready" && stage.current?.setHidden(hidden)), [loading, hidden]);
   useEffect(() => stage.current?.isolate(isolated ? selected : null), [isolated, selected]);
 
   /** Clears whatever is being shown, so a new organ, tour or test starts clean. */
-  const reset = (id: OrganId) => {
+  const reset = (next: Organ) => {
     stage.current?.restore();
     stage.current?.resetZoom();
     setSelected(null);
     setHovered(null);
-    setHidden(startHidden(id));
+    setHidden(startHidden(next));
     setIsolated(false);
     setThrough(false);
     setFlow(null);
+    setClose(false);
+    setMatching(false);
     setExplode(0);
     setAxis(null);
     setQuiz(null);
@@ -180,17 +225,64 @@ export function Theatre() {
   };
 
   const changeOrgan = (id: OrganId) => {
-    if (id === organ) return;
+    if (id === organ && !clinic) return;
     stopDemo();
-    reset(id);
+    reset(ORGANS[id]);
+    setClinic(false);
+    setOwn(false);
+    setChart(null);
     setOrgan(id);
+  };
+
+  /** Puts the patient back as they are first shown: seen through, with the finding picked out. */
+  const showPatient = (next: Chart | null, at: Block = block) => {
+    setThrough(true);
+    setSelected(next ? (next.findings[0]?.id ?? null) : SITES[at.site].part);
+    if (!next) stage.current?.lookFrom(SITES[at.site].view);
+  };
+
+  const request = useRef(0);
+  const openCase = async (kind: Kind | "heart", id?: string, base?: string) => {
+    const turn = ++request.current;
+    stopDemo();
+    let next: Chart | null = null;
+    if (kind !== "heart") {
+      setLoading("loading");
+      try {
+        next = await openChart(id ?? SAMPLES[kind], base);
+      } catch {
+        if (turn === request.current) setLoading("failed");
+        return;
+      }
+      if (turn !== request.current) return;
+    }
+    const same = kind === "heart" && organ === "heart" && !chart;
+    reset(next ? organOf(next) : ORGANS.heart);
+    setClinic(true);
+    setOwn(false);
+    setFacts(new Set());
+    setTab("finding");
+    setFinding(0);
+    setSlice(next?.findings[0]?.slice ?? 0);
+    setChart(next);
+    setOrgan(next ? ORGAN_OF[next.kind] : "heart");
+    showPatient(next);
+    if (same) setLoading("ready");
+  };
+
+  const moveBlock = (next: Block) => {
+    setBlock(next);
+    setSelected(SITES[next.site].part);
+    if (next.site !== block.site) stage.current?.lookFrom(SITES[next.site].view);
   };
 
   const restore = () => {
     stage.current?.restore();
-    setHidden(startHidden(organ));
+    setHidden(startHidden(data));
+    setClose(false);
+    setMatching(false);
     setIsolated(false);
-    setThrough(false);
+    setThrough(clinic);
     setFlow(null);
     setAxis(null);
   };
@@ -206,7 +298,9 @@ export function Theatre() {
     setTour(index);
     setQuiz(null);
     setIsolated(false);
-    const out = startHidden(organ);
+    setClose(false);
+    setOwn(false);
+    const out = startHidden(data);
     if (next.part) out.delete(next.part);
     setHidden(out);
     setSelected(next.part ?? null);
@@ -216,13 +310,15 @@ export function Theatre() {
   };
 
   const endTour = () => {
-    reset(organ);
+    reset(data);
     stage.current?.lookFrom(data.view ?? [0, 0, 1]);
+    if (clinic) showPatient(chart);
   };
 
   const cut = (next: Axis | null, at: number) => {
     setAxis(next);
     setOffset(at);
+    setMatching(false);
     if (next) stage.current?.slicePlane(next, at);
     else stage.current?.clearSlice();
   };
@@ -236,14 +332,15 @@ export function Theatre() {
 
   const startQuiz = () => {
     stopDemo();
-    reset(organ);
-    setQuiz({ target: pickNext(organ, [])!, asked: [], missed: [], answer: null, done: false });
+    reset(data);
+    setOwn(false);
+    setQuiz({ target: pickNext(quizParts, [])!, asked: [], missed: [], answer: null, done: false });
   };
 
   const nextQuestion = () => {
     if (!quiz) return;
     const asked = [...quiz.asked, quiz.target];
-    const next = pickNext(organ, asked);
+    const next = pickNext(quizParts, asked);
     setSelected(null);
     setQuiz({ ...quiz, asked, target: next ?? quiz.target, answer: null, done: !next });
   };
@@ -295,7 +392,8 @@ export function Theatre() {
 
   const startDemo = async () => {
     stopCamera();
-    reset(organ);
+    reset(data);
+    setOwn(false);
     stage.current?.lookFrom(data.view ?? [0, 0, 1]);
     setDemoLine("Watch the hand.");
     const { Demo, scenes } = await import("@/lib/demo");
@@ -303,7 +401,7 @@ export function Theatre() {
     const p = pilot.current;
     if (!s || !p) return;
     demo.current?.stop();
-    demo.current = new Demo(scenes((part) => s.spotOf(part), DEMO_PART[organ]), p.canGrab, showFrame, (scene) => (scene ? setDemoLine(scene.line) : stopDemo()));
+    demo.current = new Demo(scenes((part) => s.spotOf(part), chart ? chart.kind === "liver" ? "seg-4" : "l-upper" : DEMO_PART[organ]), p.canGrab, showFrame, (scene) => (scene ? setDemoLine(scene.line) : stopDemo()));
     demo.current.start();
   };
 
@@ -372,21 +470,38 @@ export function Theatre() {
     return () => window.removeEventListener("keydown", listen);
   }, []);
 
+  const matchSlice = () => {
+    const on = !matching;
+    setAxis(null);
+    if (!on) stage.current?.clearSlice();
+    else {
+      setClose(false);
+      setThrough(false);
+      stage.current?.setExplode(0);
+      stage.current?.lookFrom([0, -1, 0.3]);
+    }
+    setMatching(on);
+  };
+
+  const showClinic = clinic && (!part || part.tissue === "lesion" || (blocked && selected === SITES[block.site].part));
   const answered = quiz?.answer;
   const correct = answered === quiz?.target;
 
   return (
     <main className={cover ? "theatre covered" : "theatre"} data-organ={organ}>
-      {cover && <Cover onHands={() => open(startCamera)} onDemo={() => open(startDemo)} onMouse={() => open()} ready={loading === "ready"} />}
+      {cover && <Cover onHands={() => open(startCamera)} onDemo={() => open(startDemo)} onMouse={() => open()} onScan={() => open(() => openCase("liver"))} ready={loading === "ready"} />}
       <div className="brand">
         <h1>Palpate</h1>
       </div>
       <nav className="organs" aria-label="Organs">
         {ORGAN_IDS.map((id) => (
-          <button key={id} aria-pressed={id === organ} onClick={() => changeOrgan(id)}>
+          <button key={id} aria-pressed={id === organ && !clinic} onClick={() => changeOrgan(id)}>
             {ORGANS[id].name}
           </button>
         ))}
+        <button aria-pressed={clinic} onClick={() => !clinic && openCase("liver")}>
+          Patients
+        </button>
       </nav>
       <div className="mode">
         <button className="button" onClick={tour === null ? () => (stopDemo(), goTo(0)) : endTour} disabled={loading !== "ready"}>
@@ -398,10 +513,19 @@ export function Theatre() {
       </div>
 
       <section className="panel parts" aria-label="Parts">
+        {clinic && (
+          <div className="segments cases" role="group" aria-label="Patient">
+            {CASES.map(([kind, label]) => (
+              <button key={kind} aria-pressed={kind === (chart?.kind ?? "heart")} onClick={() => openCase(kind)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <header>
-          <h2>{data.name}</h2>
-          <p className="latin">{data.latin}</p>
-          <p>{data.blurb}</p>
+          <h2>{blocked ? "Heart" : data.name}</h2>
+          <p className="latin">{blocked ? "Blocked arteries" : data.latin}</p>
+          <p>{blocked ? "The atlas heart, with a blockage you set yourself." : data.blurb}</p>
         </header>
         {quiz && !quiz.done ? (
           <p className="quiet" style={{ flex: 1 }}>
@@ -432,9 +556,14 @@ export function Theatre() {
             ))}
           </ul>
         )}
+        {clinic && (
+          <button className="button wide" aria-pressed={own} onClick={() => (endTour(), stopDemo(), setOwn(!own))}>
+            Read your own CT
+          </button>
+        )}
       </section>
 
-      <section className="stage" aria-label={`3D model of the ${data.name.toLowerCase()}`}>
+      <section className={chart ? "stage split" : "stage"} aria-label={`3D model of the ${data.name.toLowerCase()}`}>
         <p className="caption">{caption?.name}</p>
         <div className="field">
           <div className="canvas" ref={host} />
@@ -451,6 +580,7 @@ export function Theatre() {
             </p>
           )}
         </div>
+        {chart && <Slices chart={chart} at={slice} onMove={setSlice} show={outlines} onShow={setOutlines} matching={matching} onMatch={matchSlice} />}
         {loading !== "ready" && (
           <p className="status" role="status">
             {loading === "loading" ? `Loading the ${data.name.toLowerCase()}` : "The model didn't load. Refresh the page to try again."}
@@ -490,7 +620,7 @@ export function Theatre() {
             <>
               <h2>{step.title}</h2>
               <p className="latin">
-                {TOURS[organ].name}, {tour + 1} of {steps.length}
+                {tourName}, {tour + 1} of {steps.length}
               </p>
               <p>{step.text}</p>
               <div className="pair">
@@ -539,6 +669,27 @@ export function Theatre() {
                 {quiz.asked.length - quiz.missed.length} right out of {quiz.asked.length}
               </p>
             </>
+          ) : own ? (
+            <OwnScan onReady={(id, base) => openCase(id.split("-")[0] as Kind, id, base)} onBack={() => setOwn(false)} />
+          ) : showClinic && !quiz ? (
+            <Clinic
+              chart={chart}
+              index={finding}
+              onIndex={(i) => chart && setSelected(chart.findings[i].id)}
+              block={block}
+              onBlock={moveBlock}
+              facts={facts}
+              onFact={(fact) => setFacts((old) => new Set(old.has(fact) ? [...old].filter((f) => f !== fact) : [...old, fact]))}
+              tab={tab}
+              onTab={setTab}
+              close={close}
+              onClose={() => {
+                if (!close) setSelected(chart ? (chart.findings[finding]?.id ?? null) : SITES[block.site].part);
+                setClose(!close);
+              }}
+              through={through}
+              onThrough={() => (setThrough(!through), setIsolated(false))}
+            />
           ) : part ? (
             <>
               {quiz && target && (
@@ -559,7 +710,7 @@ export function Theatre() {
                     Show me
                   </button>
                   <button className="button primary" onClick={nextQuestion}>
-                    {quiz.asked.length + 1 < data.parts.length ? "Next" : "Finish"}
+                    {quiz.asked.length + 1 < quizParts.length ? "Next" : "Finish"}
                   </button>
                 </div>
               ) : (
@@ -574,6 +725,11 @@ export function Theatre() {
                     Hide
                   </button>
                 </div>
+              )}
+              {clinic && !quiz && (
+                <button className="button wide" onClick={() => showPatient(chart)}>
+                  {chart ? "Back to the finding" : "Back to the blockage"}
+                </button>
               )}
             </>
           ) : (
@@ -610,7 +766,7 @@ export function Theatre() {
                 ? "Starting. The first time is slower."
                 : HINTS[hint] || (reading === "none" ? "Hold a hand up to the camera." : "Hand found.")}
           </p>
-          <dl className={camera === "off" && !demoLine ? "guide idle" : "guide"}>
+          <dl className={camera === "off" && !demoLine ? (clinic ? "guide away" : "guide idle") : "guide"}>
             {GESTURES.map(([type, how, what]) => (
               <div key={type} className={reading === type ? "active" : undefined}>
                 <dt>{how}</dt>
@@ -620,8 +776,23 @@ export function Theatre() {
           </dl>
         </div>
         <p className="credit">
-          Models adapted from the <a href="https://humanatlas.io/3d-reference-library">Human Reference Atlas</a>,{" "}
-          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. For study, not diagnosis. A project by snow.
+          {chart ? (
+            <>
+              {chart.id === SAMPLES[chart.kind] && (
+                <>
+                  Scan from the <a href="http://medicaldecathlon.com">Medical Segmentation Decathlon</a>,{" "}
+                  <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.{" "}
+                </>
+              )}
+              Outlines by TotalSegmentator.
+            </>
+          ) : (
+            <>
+              Models adapted from the <a href="https://humanatlas.io/3d-reference-library">Human Reference Atlas</a>,{" "}
+              <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+            </>
+          )}{" "}
+          For study, not diagnosis. A project by snow.
         </p>
       </aside>
     </main>

@@ -1,4 +1,5 @@
 import type { OrganId } from "./anatomy";
+import { SITES, type Block, type SiteId } from "./scan";
 
 export type Step = {
   title: string;
@@ -12,6 +13,8 @@ export type Step = {
   view?: [number, number, number];
   /** Heart only: show blood moving. */
   flow?: "right" | "left" | "both";
+  /** Heart only: where to draw a narrowing. */
+  block?: Block;
 };
 
 export const TOURS: Record<OrganId, { name: string; steps: Step[] }> = {
@@ -78,3 +81,12 @@ export const TOURS: Record<OrganId, { name: string; steps: Step[] }> = {
     ],
   },
 };
+
+const narrowed = (site: SiteId, percent: number, text: string): Step => ({ title: SITES[site].name, text, part: SITES[site].part, through: true, view: SITES[site].view, block: { site, percent } });
+
+export const BLOCKAGE_TOUR: Step[] = [
+  narrowed("left-main", 60, "Everything the left coronary system feeds hangs on this short stem. Guidelines call it significant from 50%, not 70%."),
+  narrowed("lad-proximal", 80, "A blockage this early in the vessel puts the front wall, the apex and most of the septum at risk."),
+  narrowed("circumflex", 75, "It feeds the side wall. A blockage here can be easy to miss on a standard 12-lead ECG."),
+  narrowed("rca-mid", 75, "In most people it feeds the atrioventricular node, so an infarct here can cause heart block."),
+];

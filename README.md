@@ -1,6 +1,6 @@
 # Palpate
 
-**Take anatomy apart with your hands.** AI reads your hands through an ordinary webcam, so medical students can turn, slice and pull apart six 3D organs.
+**Take anatomy apart with your hands.** AI rebuilds a patient's organ from a CT scan, with its possible tumours. A webcam reads your hands, so doctors and students can turn it, slice it and pull it apart.
 
 **Try it: [palpate.vercel.app](https://palpate.vercel.app)**. No webcam? Press *Watch a demo*, or use a mouse.
 
@@ -21,7 +21,9 @@ The World Health Organization [projects a shortage of 11.1 million health worker
 
 **Where the AI is.** Two neural networks in MediaPipe find a hand and its 21 joints in each frame. Palpate's own recogniser, tuned on photos of real hands, turns those joints into gestures.
 
-**What the AI does not do.** It does not diagnose, and the hand tracking has no say in the medical content. Whether Palpate improves learning has not been tested yet.
+In the scan reader, TotalSegmentator's neural networks outline the organ, its vessels and possible tumours.
+
+**What the AI does not do.** It does not diagnose or choose a treatment. Everything it outlines is called a *possible finding*, for a doctor to confirm. The treatment options are fixed rules written from published guidance, not AI output. Whether Palpate improves learning or care has not been tested.
 
 ## What you can do
 
@@ -37,6 +39,28 @@ The World Health Organization [projects a shortage of 11.1 million health worker
 | ![](docs/2-pull.jpg) | ![](docs/3-slice.jpg) |
 | **Follow the blood** | **X-ray** |
 | ![](docs/5-blood.jpg) | ![](docs/6-brain.jpg) |
+
+## Patients
+
+Open **Patients** to work on a real CT scan.
+
+![A patient's liver rebuilt from CT, beside the scan](docs/8-liver-scan.jpg)
+
+- **Two sample scans**, a liver and a pair of lungs, rebuilt in 3D from what the AI outlined. Each possible finding has its size, volume, segment or lobe, and distance to the nearest vessel.
+- **The CT beside the model.** Scroll through the slices, compare the AI's outline with the expert's, and press *Cut model* to slice the organ at the same level.
+- **Honest about mistakes.** On the liver scan, the AI outlined a third spot that the expert did not mark, and the app says it may be a false alarm. On the lung scan it drew the tumour at about a third of the expert's volume.
+- **Options.** Tick what you know about the patient (cirrhosis, cancer elsewhere, symptoms) and the list changes. Every option links to its source.
+- **Blocked arteries.** Choose a coronary artery and how narrow it is, and see it on the heart with the options guidelines discuss. You enter this yourself: Palpate does not read blockages from a scan.
+
+### Read your own CT
+
+The reader runs on your computer, so the scan is never uploaded. It needs [uv](https://docs.astral.sh/uv/) and an NVIDIA graphics card. It was built and tested on 4 GB of graphics memory, on Linux under Windows (WSL).
+
+```bash
+bash pipeline/scan/reader.sh
+```
+
+Then press **Read your own CT** and choose a NIfTI file, or a `.zip` of DICOM images, of a liver or lungs. The first run downloads the AI models.
 
 ## Gestures
 
@@ -83,9 +107,11 @@ The demo uses the same pipeline. It poses a model hand, hands its joints to the 
 | `lib/stage.ts` | 3D view, slicing, picking, labels, blood flow |
 | `lib/demo.ts`, `lib/handmodel.ts` | The demo and its model hand |
 | `lib/tours.ts`, `content/anatomy.json` | Tours, and all 111 parts with their notes |
+| `lib/scan.ts`, `lib/options.ts` | Patient scans, and the rules behind the options |
+| `pipeline/scan/` | Reads a CT: outlines, measurements, 3D model, local reader |
 | `pipeline/build.py` | Blender script that cleans, colours and shades the models |
 
-**Built with** Next.js, React, TypeScript, Three.js, three-mesh-bvh, MediaPipe, Blender, Bun and Vercel.
+**Built with** Next.js, React, TypeScript, Three.js, three-mesh-bvh, MediaPipe, TotalSegmentator, Python, Blender, Bun and Vercel.
 
 ## Run it
 
@@ -103,6 +129,9 @@ To rebuild the models, put the source GLBs in `pipeline/raw` and run `pipeline/b
 ## Known limits
 
 - The clinical notes and tours were drafted with AI help and have not been reviewed by a clinician. Palpate is for study, not diagnosis.
+- Palpate is not a medical device. The scan reader can miss tumours, outline healthy tissue and get sizes wrong. "Nothing found" is not an all-clear.
+- The treatment options cover common cases only, were drafted with AI help, and have not been reviewed by a clinician.
+- The sample scans come from a public dataset that may overlap with the data the AI was trained on, so how well it does on them says little about new patients.
 - The path of the blood is a simplified illustration, not a flow simulation.
 - In the source data the renal vein stops short of the kidney.
 - Hands are hard to read when they are very far away, cut off by the frame or in poor light. The app tells you when that happens.
@@ -110,6 +139,8 @@ To rebuild the models, put the source GLBs in `pipeline/raw` and run `pipeline/b
 ## Credits
 
 - Models adapted from the Human Reference Atlas 3D Reference Object Library (HuBMAP Consortium), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: parts were grouped and relabelled, vessels trimmed, meshes smoothed and simplified, and colour and shading added.
+- Sample CT scans and expert outlines from the [Medical Segmentation Decathlon](http://medicaldecathlon.com), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The files made from them are shared under the same licence ([details](public/models/SCANS-LICENSE.md)).
+- Scan outlines by [TotalSegmentator](https://github.com/wasserth/TotalSegmentator) (Wasserthal and others, 2023), Apache 2.0. Only its openly licensed models are used.
 - Hand tracking by [MediaPipe](https://ai.google.dev/edge/mediapipe), Apache 2.0.
 - Test photos from [HaGRID](https://github.com/hukenovs/hagrid), CC BY-SA 4.0. Only hand landmarks are included here, no photos.
 

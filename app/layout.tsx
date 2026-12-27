@@ -8,7 +8,7 @@ const text = Source_Sans_3({ subsets: ["latin"], variable: "--text" });
 export const metadata: Metadata = {
   metadataBase: new URL("https://palpate.vercel.app"),
   title: "Palpate: take anatomy apart with your hands",
-  description: "AI hand tracking lets medical students turn, slice and pull apart six 3D organs with a webcam. A project by snow.",
+  description: "AI rebuilds a patient's organ from a CT scan and lets you turn it, slice it and pull it apart with your hands. A project by snow.",
   authors: [{ name: "snow" }],
   openGraph: { type: "website", url: "/", siteName: "Palpate" },
   twitter: { card: "summary_large_image" },

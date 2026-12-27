@@ -14,6 +14,7 @@ export type MeshInfo = {
   size: number;
   explode: number[];
   tris: number;
+  tissue?: string;
 };
 
 export const ORGANS = content as unknown as Record<OrganId, Organ>;
@@ -22,7 +23,7 @@ export const ORGAN_IDS = Object.keys(content) as OrganId[];
 export const tissuesOf = (organ: Organ) => Object.fromEntries(organ.parts.map((p) => [p.id, p.tissue]));
 
 /** Parts that cover the organ and start out of the way. */
-export const startHidden = (id: OrganId) => new Set(ORGANS[id].parts.filter((p) => p.startHidden).map((p) => p.id));
+export const startHidden = (organ: Organ) => new Set(organ.parts.filter((p) => p.startHidden).map((p) => p.id));
 
 export const TISSUE_LOOK: Record<string, { opacity?: number; roughness?: number; wet?: number; bump?: number }> = {
   membrane: { opacity: 0.12, roughness: 0.3, wet: 0.8, bump: 0.1 },
@@ -38,6 +39,7 @@ export const TISSUE_LOOK: Record<string, { opacity?: number; roughness?: number;
   sclera: { roughness: 0.3, wet: 0.8, bump: 0.1 },
   pupil: { roughness: 0.2, bump: 0 },
   white: { roughness: 0.6, wet: 0.15 },
+  lesion: { roughness: 0.55, wet: 0.2, bump: 0.8 },
 };
 
 /** Key colours for the part list, matching the TISSUE table in pipeline/build.py. */
@@ -91,4 +93,5 @@ export const TISSUE_INK: Record<string, string> = {
   stemA: "#e8cbae",
   stemB: "#f0d8c0",
   cerebellum: "#b57266",
+  lesion: "#e8c34a",
 };
