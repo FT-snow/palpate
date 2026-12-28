@@ -52,6 +52,14 @@ Open **Patients** to work on a real CT scan.
 - **Options.** Tick what you know about the patient (cirrhosis, cancer elsewhere, symptoms) and the list changes. Every option links to its source.
 - **Blocked arteries.** Choose a coronary artery and how narrow it is, and see it on the heart with the options guidelines discuss. You enter this yourself: Palpate does not read blockages from a scan.
 
+### Winter, during cancer treatment
+
+Cold air is harder on some people having cancer treatment. Oxaliplatin, a bowel cancer drug, can make the hands, mouth and throat react to cold. Numb hands miss frostbite, and a fall is worse with low platelets.
+
+Open **Patients**, then **Winter**. Set the temperature, or use today's weather, and watch a cold breath go down the airway. Tick what applies, and Palpate writes a plan for going out safely, with a source for every line. It can be printed.
+
+![A cold breath in the lungs, beside the winter plan](docs/11-winter.jpg)
+
 ### Read your own CT
 
 The reader runs on your computer, so the scan is never uploaded. It needs [uv](https://docs.astral.sh/uv/) and an NVIDIA graphics card. It was built and tested on 4 GB of graphics memory, on Linux under Windows (WSL).
@@ -108,6 +116,7 @@ The demo uses the same pipeline. It poses a model hand, hands its joints to the 
 | `lib/demo.ts`, `lib/handmodel.ts` | The demo and its model hand |
 | `lib/tours.ts`, `content/anatomy.json` | Tours, and all 111 parts with their notes |
 | `lib/scan.ts`, `lib/options.ts` | Patient scans, and the rules behind the options |
+| `lib/winter.ts` | The winter plan and its rules |
 | `pipeline/scan/` | Reads a CT: outlines, measurements, 3D model, local reader |
 | `pipeline/build.py` | Blender script that cleans, colours and shades the models |
 
@@ -132,6 +141,8 @@ To rebuild the models, put the source GLBs in `pipeline/raw` and run `pipeline/b
 - Palpate is not a medical device. The scan reader can miss tumours, outline healthy tissue and get sizes wrong. "Nothing found" is not an all-clear.
 - The treatment options cover common cases only, were drafted with AI help, and have not been reviewed by a clinician.
 - The sample scans come from a public dataset that may overlap with the data the AI was trained on, so how well it does on them says little about new patients.
+- The winter plan is general advice, drafted with AI help from the linked sources. The breath in the lungs is an illustration, not a simulation.
+- *Use the weather here* sends your position, rounded to about 10 km, to [Open-Meteo](https://open-meteo.com). Nothing else you enter is sent.
 - The path of the blood is a simplified illustration, not a flow simulation.
 - In the source data the renal vein stops short of the kidney.
 - Hands are hard to read when they are very far away, cut off by the frame or in poor light. The app tells you when that happens.
@@ -141,6 +152,7 @@ To rebuild the models, put the source GLBs in `pipeline/raw` and run `pipeline/b
 - Models adapted from the Human Reference Atlas 3D Reference Object Library (HuBMAP Consortium), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: parts were grouped and relabelled, vessels trimmed, meshes smoothed and simplified, and colour and shading added.
 - Sample CT scans and expert outlines from the [Medical Segmentation Decathlon](http://medicaldecathlon.com), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The files made from them are shared under the same licence ([details](public/models/SCANS-LICENSE.md)).
 - Scan outlines by [TotalSegmentator](https://github.com/wasserth/TotalSegmentator) (Wasserthal and others, 2023), Apache 2.0. Only its openly licensed models are used.
+- Weather by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
 - Hand tracking by [MediaPipe](https://ai.google.dev/edge/mediapipe), Apache 2.0.
 - Test photos from [HaGRID](https://github.com/hukenovs/hagrid), CC BY-SA 4.0. Only hand landmarks are included here, no photos.
 

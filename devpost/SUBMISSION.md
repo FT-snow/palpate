@@ -10,6 +10,10 @@ Palpate
 
 AI rebuilds a patient's organ from a CT scan, possible tumours included, and puts it in your hands. Turn it, slice it and pull it apart with only a webcam.
 
+## Summary
+
+For forms that ask for 300 words or fewer, use `ABSTRACT.md`.
+
 ## Thumbnail
 
 `docs/thumbnail.jpg` (3:2)
@@ -46,7 +50,9 @@ No webcam? Press *Watch a demo*, or use a mouse, a touchscreen or a keyboard.
 - Tick what you know about the patient, and see the next steps and treatments that published guidance discusses, each with its source.
 - Set a blockage in a coronary artery and see the narrowing on the heart, with the options for it.
 
-A local reader does the same for your own liver or lung CT, on your own graphics card, so the scan is never uploaded.
+**Go out safely in winter.** Oxaliplatin, a bowel cancer drug, can make the hands, mouth and throat react to cold. Palpate shows a cold breath going down the airway at the temperature you set. Patients tick what applies to them and get a plan for before, during and after going out, with a source for every line. It can be printed.
+
+A local reader does the same as the sample scans for your own liver or lung CT, on your own graphics card, so the scan is never uploaded.
 
 ### How it helps healthcare
 
@@ -91,7 +97,7 @@ Passing tests that I wrote myself told me very little. Measuring on hands I had 
 
 ### What's next for Palpate
 
-- Have clinicians review the notes, tours and treatment options. They have not been reviewed yet, so Palpate is for study, not diagnosis.
+- Have clinicians review the notes, tours, treatment options and winter plan. They have not been reviewed yet, so Palpate is for study, not diagnosis.
 - Measure the scan reader on patients its AI has never seen.
 - Test with medical students, and measure whether they remember more than they do from a textbook. I have not shown that yet.
 - Add more organs, and shared sessions so a teacher can lead a class.
@@ -118,17 +124,18 @@ Passing tests that I wrote myself told me very little. Measuring on hands I had 
 | `docs/8-liver-scan.jpg` | A patient's liver rebuilt from CT, beside the scan |
 | `docs/9-options.jpg` | Options from published guidance, with sources |
 | `docs/10-blockage.jpg` | A narrowed coronary artery |
+| `docs/11-winter.jpg` | A cold breath in the lungs, beside the winter plan |
 | `docs/1-title.jpg` | The title page |
 
 ## Video demo link
 
-Upload `palpate-pitch.mp4`, or your own OBS recording, to YouTube as Public or Unlisted and paste the link. The captions are in `palpate-pitch.srt`.
+Record your voice over `palpate-for-your-voice.mp4` with the lines in `VOICEOVER.md`. Upload the result to YouTube as Public or Unlisted and paste the link. The captions are in `palpate-captions.srt`.
 
 Suggested title: **Palpate: AI that puts anatomy in your hands**
 
 Suggested description:
 
-> AI hand tracking that lets medical students take six 3D organs apart with a webcam. Try it: https://palpate.vercel.app
+> Take 3D organs apart with your hands, see a CT scan rebuilt in 3D, and plan a safe trip out in winter during cancer treatment. Try it: https://palpate.vercel.app
 > A project by snow.
 > Models adapted from the Human Reference Atlas (HuBMAP Consortium), CC BY 4.0.
 > CT scans from the Medical Segmentation Decathlon, CC BY-SA 4.0. Outlines by TotalSegmentator.
@@ -156,6 +163,8 @@ Suggested description:
 
 **Does it improve learning?** I haven't measured that yet. It is the first thing I would test with students.
 
+**Is the winter plan medical advice?** It is general advice written from published sources, each linked. The patient's own cancer team comes first. No clinician has reviewed it yet, and the breath in the lungs is an illustration.
+
 **Is that a real hand in the video?** In the edited film it is the app's demo hand, which runs through the same recogniser as a camera hand. In the OBS recording it is mine.
 
 **How accurate is it?** 94.2% on 1,107 photos of real hands kept apart from tuning. It struggles with very distant hands, hands cut off by the frame and washed-out pictures.
@@ -168,7 +177,6 @@ Suggested description:
 
 - [ ] Read the Inspiration section. If you have a true personal reason, put it first.
 - [ ] Check the hackathon's rules on AI tools and on when the project had to be built.
-- [ ] Make the GitHub repo public, or invite the judges. It is private now, so the link gives them a 404.
 - [ ] Upload the video and paste its link.
 - [ ] Add teammates, and pick the prize categories.
 - [ ] Open both links in a private window before you press Submit.

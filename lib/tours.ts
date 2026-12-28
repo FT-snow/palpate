@@ -90,3 +90,10 @@ export const BLOCKAGE_TOUR: Step[] = [
   narrowed("circumflex", 75, "It feeds the side wall. A blockage here can be easy to miss on a standard 12-lead ECG."),
   narrowed("rca-mid", 75, "In most people it feeds the atrioventricular node, so an infarct here can cause heart block."),
 ];
+
+export const WINTER_TOUR: Step[] = [
+  { title: "One cold breath", text: "Winter air comes in cold and warms on its way down. Blue marks cold air and orange marks warm. It is an illustration, not a simulation.", part: "trachea", through: true, view: [0.1, 0.1, 1] },
+  { title: "When the throat feels it", text: "Oxaliplatin, used for bowel cancer, can make nerves react to cold. People feel tingling in the hands, feet, mouth or throat, often within two days of a dose.", part: "trachea", through: true, view: [0.55, 0.15, 0.85] },
+  { title: "It usually passes", text: "The drug's label says this usually clears within 14 days, but often returns with the next dose. A scarf over the nose and mouth helps keep cold air out.", part: "main-bronchi", through: true, view: [0, 0.1, 1] },
+  { title: "Infections in winter", text: "Chemotherapy can weaken the immune system. A fever of 38 °C or more is an emergency, even in someone who feels well.", part: "l-basal", through: true, view: [0.35, 0, 0.95] },
+];

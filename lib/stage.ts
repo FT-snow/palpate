@@ -32,6 +32,19 @@ export type StageEvents = {
 
 /** On a scan, vessels stay faintly visible around a finding: how close they are is what matters. */
 const GHOST: Record<string, number> = { lesion: 1, vein: 0.34, artery: 0.34, portal: 0.34, airway: 0.34 };
+/** Rough centre lines down the airway, in the lung model's own coordinates. */
+const WINDPIPE = [[-0.031, 0.86, 0.33], [-0.031, 0.691, 0.259], [-0.024, 0.55, 0.166], [-0.017, 0.42, 0.078], [-0.015, 0.285, 0.005]];
+const AIR = [
+  [[0.082, 0.22, -0.03], [0.179, 0.144, -0.061], [0.28, 0.119, -0.08], [0.364, 0.119, -0.036], [0.431, 0.032, -0.027]],
+  [[0.082, 0.22, -0.03], [0.179, 0.17, -0.05], [0.25, 0.21, -0.04], [0.307, 0.294, -0.02], [0.307, 0.369, -0.072]],
+  [[0.082, 0.22, -0.03], [0.207, 0.108, -0.078], [0.299, 0.012, -0.14], [0.365, -0.148, -0.209], [0.383, -0.237, -0.227]],
+  [[-0.071, 0.249, -0.013], [-0.14, 0.19, -0.035], [-0.24, 0.2, -0.03], [-0.309, 0.283, -0.003], [-0.306, 0.362, 0.019]],
+  [[-0.071, 0.249, -0.013], [-0.149, 0.143, -0.055], [-0.2, 0.06, -0.085], [-0.25, -0.02, -0.03], [-0.31, -0.05, 0.05]],
+  [[-0.071, 0.249, -0.013], [-0.149, 0.143, -0.055], [-0.181, 0.072, -0.082], [-0.25, -0.08, -0.1], [-0.323, -0.221, -0.22]],
+].map((branch) => [...WINDPIPE, ...branch]);
+const COLD = new THREE.Color("#1557c0");
+const MILD = new THREE.Color("#9fc3d6");
+const WARM = new THREE.Color("#f0703a");
 const PLAQUE = new THREE.Color("#e8c34a");
 const HIGHLIGHT = new THREE.Color("#f2a33a");
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -84,10 +97,12 @@ export class Stage {
   private through = false;
   private drifting = false;
   private turnTo: THREE.Quaternion | null = null;
-  private flowing: "right" | "left" | "both" | null = null;
+  private flowing: "right" | "left" | "both" | "air" | null = null;
   private flow: { mesh: THREE.InstancedMesh; curves: THREE.CatmullRomCurve3[]; each: number } | null = null;
   private closeUp: { part?: string; point?: THREE.Vector3; reach: number } | null = null;
   private block: { part: string; point: THREE.Vector3 } | null = null;
+  /** Degrees outside, which colours the air as it comes in. */
+  private outside = 0;
   private loadToken = 0;
   private observer: ResizeObserver;
   private cleanups: (() => void)[] = [];
@@ -425,7 +440,11 @@ export class Stage {
     this.zoomTarget = 1;
   }
 
-  setFlow(which: "right" | "left" | "both" | null) {
+  setOutside(degrees: number) {
+    this.outside = degrees;
+  }
+
+  setFlow(which: "right" | "left" | "both" | "air" | null) {
     if (which === this.flowing) return;
     this.flowing = which;
     if (this.flow) {
@@ -435,9 +454,10 @@ export class Stage {
       this.flow = null;
     }
     if (!which) return;
-    const curves = FLOW.filter((f) => which === "both" || f.side === which).map((f) => ({ curve: new THREE.CatmullRomCurve3(f.path.map((p) => new THREE.Vector3().fromArray(p))), side: f.side }));
+    const paths = which === "air" ? AIR.map((path) => ({ side: "air", path })) : FLOW.filter((f) => which === "both" || f.side === which);
+    const curves = paths.map((f) => ({ curve: new THREE.CatmullRomCurve3(f.path.map((p) => new THREE.Vector3().fromArray(p))), side: f.side }));
     const each = 34;
-    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.021, 12, 8), new THREE.MeshStandardMaterial({ roughness: 0.35 }), curves.length * each);
+    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(which === "air" ? 0.013 : 0.021, 12, 8), new THREE.MeshStandardMaterial({ roughness: 0.35 }), curves.length * each);
     curves.forEach(({ side }, c) => {
       for (let i = 0; i < each; i++) mesh.setColorAt(c * each + i, new THREE.Color(side === "right" ? "#1d3f96" : "#c3121f"));
     });
@@ -664,6 +684,7 @@ export class Stage {
     if (!this.flow) return;
     const { mesh, curves, each } = this.flow;
     const place = new THREE.Matrix4();
+    if (this.flowing === "air") return this.moveAir(now, place);
     curves.forEach((curve, c) => {
       for (let i = 0; i < each; i++) {
         // Blood moves in beats: quick, then nearly still.
@@ -679,6 +700,31 @@ export class Stage {
       }
     });
     mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** A breath: a puff goes down the airway, warming on the way, and comes back out warm. */
+  private moveAir(now: number, place: THREE.Matrix4) {
+    const { mesh, curves, each } = this.flow!;
+    const cycle = ((now / 4600) % 1) * Math.PI * 2;
+    const depth = (1 - Math.cos(cycle)) / 2;
+    const comingIn = Math.sin(cycle) >= 0;
+    const entry = MILD.clone().lerp(COLD, THREE.MathUtils.clamp((20 - this.outside) / 30, 0, 1));
+    const tone = new THREE.Color();
+    curves.forEach((curve, c) => {
+      for (let i = 0; i < each; i++) {
+        const t = 0.1 + depth * 1.2 - (i / each) * 0.7;
+        const at = curve.getPoint(THREE.MathUtils.clamp(t, 0, 1));
+        const size = THREE.MathUtils.clamp(t * 14, 0, 1) * THREE.MathUtils.clamp((1.03 - t) * 9, 0, 1) * Math.max(0, 1 - this.explodeAmount * 6);
+        const loose = 0.017;
+        at.x += Math.sin(i * 12.9 + c) * loose;
+        at.y += Math.sin(i * 78.2 + c) * loose;
+        at.z += Math.sin(i * 37.7 + c) * loose;
+        mesh.setMatrixAt(c * each + i, place.makeScale(size, size, size).setPosition(at));
+        mesh.setColorAt(c * each + i, comingIn ? tone.copy(entry).lerp(WARM, THREE.MathUtils.smoothstep(t, 0.3, 0.95)) : tone.copy(WARM));
+      }
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   /** Moves the view centre and reach towards whatever is showing. Independent of rotation, so turning never drifts. */
@@ -811,7 +857,7 @@ export class Stage {
       p.mesh.material.emissive.copy(HIGHLIGHT).multiplyScalar(p.glow);
       const faded = this.through && p.info.part !== this.selected && p.info.part !== this.hovered;
       // Blood has to show inside the chamber being described.
-      const solid = faded ? p.ghost : this.through && this.flow ? 0.4 : 1;
+      const solid = faded ? p.ghost : this.through && this.flow ? (this.flowing === "air" ? 0.24 : 0.4) : 1;
       p.solid += (solid - p.solid) * ease(8);
       this.fade(p);
     }

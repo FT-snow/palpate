@@ -14,6 +14,12 @@ export const SOURCES = {
   revasc: ["American heart societies, coronary revascularization, 2021", "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001038"],
   chronic: ["American heart societies, chronic coronary disease, 2023", "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001168"],
   chestPain: ["American heart societies, chest pain, 2021", "https://www.ahajournals.org/doi/10.1161/CIR.0000000000001029"],
+  macmillan: ["Macmillan Cancer Support, oxaliplatin", "https://www.macmillan.org.uk/cancer-information-and-support/treatments-and-drugs/oxaliplatin"],
+  nurses: ["Oncology Nursing Society, oxaliplatin and cold, 2015", "https://ons.org/01-2015/outpatient-oncology-drug-series-oxaliplatin-hates-cold"],
+  rochester: ["Wilmot Cancer Institute, cancer care in cold weather", "https://www.urmc.rochester.edu/news/publications/health-matters/cold-weather-care-for-people-with-cancer"],
+  northwestern: ["Northwestern Medicine, winter and cancer treatment", "https://www.nm.org/healthbeat/healthy-tips/how-does-winter-affect-people-undergoing-cancer-treatment"],
+  fever: ["CDC, fever during cancer treatment", "https://www.cdc.gov/cancer-preventing-infections/patients/fever.html"],
+  flu: ["CDC Foundation, preventing infections in winter", "https://www.cdcfoundation.org/blog-entry/helping-cancer-patients-prevent-infections-in-winter"],
 } as const;
 export type SourceId = keyof typeof SOURCES;
 export type Item = { title: string; text: string; from: SourceId };

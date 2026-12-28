@@ -123,6 +123,7 @@ progress::-moz-progress-bar { background: var(--artery); }
 
 /* The clinic: a patient's scan, its findings and the options for them. */
 .segments.two { grid-template-columns: 1fr 1fr; }
+.segments.four { grid-template-columns: repeat(4, 1fr); }
 .tabs { margin-bottom: 18px; }
 .cases { margin-bottom: 16px; flex: none; }
 .parts > .button.wide { flex: none; margin-top: 16px; }
@@ -174,6 +175,7 @@ progress::-moz-progress-bar { background: var(--artery); }
 .reel i.expert { border-top: 3px dashed #2596b1; }
 .reel input::-webkit-slider-runnable-track { background: var(--paper); }
 .reel input::-moz-range-track { background: var(--paper); }
+.plan .urgent + .urgent { margin-top: 8px; }
 .missed { list-style: none; padding: 0; margin-top: 8px; border-top: 1px solid var(--rule); }
 .missed button { width: 100%; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
 .missed button:hover { background: var(--tint); }
@@ -260,3 +262,12 @@ progress::-moz-progress-bar { background: var(--artery); }
 
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.45s; }
 @media (prefers-reduced-motion: reduce) { ::view-transition-old(root), ::view-transition-new(root) { animation: none; } * { transition: none !important; } }
+
+/* Paper copy of the winter plan, for the fridge door. */
+@media print {
+  html, body, .theatre { height: auto; min-height: 0; display: block; background: #fff; }
+  .theatre > :not(.detail), .detail > :not(.read), .plan .button, .tabs { display: none !important; }
+  .detail .read { overflow: visible; }
+  .urgent { background: none; color: inherit; border: 2px solid var(--artery); }
+  .options li { break-inside: avoid; }
+}
